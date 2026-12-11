@@ -1,11 +1,12 @@
-"""Graph routing and pause/resume, run offline with a scripted fake model."""
+"""Graph routing, pause/resume and the fetch loop, run offline: fake model, fake jobs API."""
 
 import uuid
 
 import pytest
 from langgraph.types import Command
 
-from scout import llm
+from scout import llm, nodes
+from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
 from scout.graph import build_graph
 from scout.schemas import Assessment, RoleSpec, SearchPlan
 from scout.state import initial_state
@@ -13,16 +14,45 @@ from scout.state import initial_state
 PLAN = SearchPlan(titles=["Data Analyst"], where="Bangalore", country="in", max_days_old=30)
 
 
-def fake_llm(monkeypatch, assessments: list[Assessment]):
-    """Return the scripted assessments in order; record every prompt the model would see."""
+def posting(i: int, title="Data Analyst"):
+    return {"id": str(i), "title": title, "company": f"Co{i}", "location": "Bangalore", "created": "2026-12-01",
+            "salary_min": None, "salary_max": None, "salary_is_predicted": False, "contract_time": None,
+            "description": "", "url": ""}
+
+
+class FakeSearch:
+    """Stands in for the Adzuna tool. Each call returns the next scripted batch (or raises it)."""
+
+    def __init__(self, batches):
+        self.batches, self.calls = list(batches), []
+
+    def invoke(self, args):
+        self.calls.append(args)
+        batch = self.batches.pop(0) if self.batches else []
+        if isinstance(batch, Exception):
+            raise batch
+        return {"postings": batch, "total": len(batch), "from_cache": False}
+
+
+def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1):
+    """Script the model and the jobs API. Returns (prompts the model saw, the fake search tool)."""
     seen = []
+    round_no = iter(range(1, 100))
 
     def structured(schema, system, user):
         seen.append(user)
         return assessments.pop(0) if schema is Assessment else PLAN
 
+    def tool_calls(tools, system, user):
+        r = next(round_no)
+        return [{"name": "search_jobs", "args": {"title": "Data Analyst", "where": f"place{r}-{k}", "country": "in"}}
+                for k in range(calls_per_round)]
+
+    search = FakeSearch(batches if batches is not None else [[posting(i) for i in range(MIN_POSTINGS)]])
     monkeypatch.setattr(llm, "structured", structured)
-    return seen
+    monkeypatch.setattr(llm, "tool_calls", tool_calls)
+    monkeypatch.setattr(nodes, "search_jobs", search)
+    return seen, search
 
 
 def assessment(clear: bool, questions=(), assumptions=()):
@@ -35,15 +65,17 @@ def run(request):
     return graph, config, graph.invoke(initial_state(request), config)
 
 
+# --- Decision 1: clarify or skip ---
+
 def test_clear_request_skips_pause(monkeypatch):
-    fake_llm(monkeypatch, [assessment(True)])
+    fake_world(monkeypatch, [assessment(True)])
     _, _, result = run("Data Analyst, Bangalore")
     assert "__interrupt__" not in result
     assert result["clarify_rounds"] == 0 and result["plan"] == PLAN
 
 
 def test_ambiguous_request_pauses_and_resumes_with_answers(monkeypatch):
-    seen = fake_llm(monkeypatch, [assessment(False, ["Which engineer?", "Which city?"]), assessment(True)])
+    seen, _ = fake_world(monkeypatch, [assessment(False, ["Which engineer?", "Which city?"]), assessment(True)])
     graph, config, result = run("Engineer, Texas")
 
     assert result["__interrupt__"][0].value == {"questions": ["Which engineer?", "Which city?"]}
@@ -60,7 +92,7 @@ def test_ambiguous_request_pauses_and_resumes_with_answers(monkeypatch):
 def test_vague_answers_stop_after_max_rounds(monkeypatch):
     vague = assessment(False, ["Which engineer?"])
     final = assessment(False, assumptions=["Assumed software engineer"])
-    seen = fake_llm(monkeypatch, [vague, vague, final])
+    seen, _ = fake_world(monkeypatch, [vague, vague, final])
     graph, config, result = run("Engineer")
 
     for _ in range(2):
@@ -75,8 +107,53 @@ def test_vague_answers_stop_after_max_rounds(monkeypatch):
 
 @pytest.mark.parametrize("resume", ["", [], "just one string"])
 def test_odd_resume_values_do_not_crash(monkeypatch, resume):
-    fake_llm(monkeypatch, [assessment(False, ["Q1?", "Q2?"]), assessment(True)])
+    fake_world(monkeypatch, [assessment(False, ["Q1?", "Q2?"]), assessment(True)])
     graph, config, _ = run("Engineer")
     result = graph.invoke(Command(resume=resume), config)
     answers = [c["answer"] for c in result["clarifications"]]
     assert len(answers) == 2 and answers[1] == "(no answer)"
+
+
+# --- Decision 2: enough postings or broaden ---
+
+def test_enough_postings_stops_after_one_round(monkeypatch):
+    _, search = fake_world(monkeypatch, [assessment(True)])
+    _, _, result = run("Data Analyst, Bangalore")
+    assert result["fetch_rounds"] == 1 and len(search.calls) == 1
+    assert len(result["postings"]) == MIN_POSTINGS
+
+
+def test_too_few_postings_broadens_at_most_twice(monkeypatch):
+    few = [[posting(1)], [posting(2)], [posting(3)], [posting(4)]]
+    _, search = fake_world(monkeypatch, [assessment(True)], batches=few)
+    _, _, result = run("Data Analyst, Bangalore")
+
+    assert result["fetch_rounds"] == MAX_FETCH_ROUNDS and len(search.calls) == MAX_FETCH_ROUNDS
+    assert len(result["postings"]) == 3
+    assert result["plan"].max_days_old == 60  # broaden widened the date range
+    assert "Only 3 relevant postings" in result["notes"][-1]
+
+
+def test_api_error_is_recorded_not_raised(monkeypatch):
+    batches = [TimeoutError("adzuna timed out"), [posting(i) for i in range(MIN_POSTINGS)]]
+    _, _, result = run_with(monkeypatch, batches)
+    assert result["searches"][0]["error"].startswith("TimeoutError")
+    assert any("failed" in n for n in result["notes"])
+    assert len(result["postings"]) == MIN_POSTINGS  # the next round still recovered
+
+
+def test_irrelevant_and_duplicate_postings_are_dropped(monkeypatch):
+    batch = [posting(1), posting(1), posting(2, "Data Engineer"), posting(3, "Senior Data Analyst")]
+    _, _, result = run_with(monkeypatch, [batch, [], []])
+    assert [p["id"] for p in result["postings"]] == ["1", "3"]
+
+
+def test_calls_per_round_are_capped(monkeypatch):
+    _, search = fake_world(monkeypatch, [assessment(True)], calls_per_round=5)
+    run("Data Analyst, Bangalore")
+    assert len(search.calls) == 2  # MAX_CALLS_PER_ROUND, though the model asked for 5
+
+
+def run_with(monkeypatch, batches):
+    fake_world(monkeypatch, [assessment(True)], batches=batches)
+    return run("Data Analyst, Bangalore")

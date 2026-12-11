@@ -22,6 +22,12 @@ def llm_model() -> str:
 MAX_CLARIFY_ROUNDS = 2   # pauses for questions before proceeding on stated assumptions
 MAX_QUESTIONS = 3        # per pause, as the brief requires
 
+# Fetching. The Adzuna key is limited, so every call is budgeted.
+RESULTS_PER_PAGE = 50    # postings per API call
+MIN_POSTINGS = 30        # fewer relevant postings than this triggers a broader search
+MAX_FETCH_ROUNDS = 3     # first search + at most 2 broadenings, as the brief requires
+MAX_CALLS_PER_ROUND = 2  # live API calls the model may make per round
+
 
 def adzuna_credentials() -> tuple[str, str]:
     return _require("ADZUNA_APP_ID"), _require("ADZUNA_APP_KEY")

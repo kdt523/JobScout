@@ -21,6 +21,11 @@ def chat() -> BaseChatModel:
     raise RuntimeError(f"Unsupported LLM_MODEL provider '{provider}'. Use google_genai:<model> or anthropic:<model>.")
 
 
+def tool_calls(tools: list, system: str, user: str) -> list[dict]:
+    """Let the model decide which tool calls to make. Returns them without running them."""
+    return chat().bind_tools(tools).invoke([("system", system), ("human", user)]).tool_calls
+
+
 def structured[T: BaseModel](schema: type[T], system: str, user: str) -> T:
     # json_schema uses the provider's native structured output, which the API enforces.
     # (On Claude, the "function_calling" method forces a tool call, which current models reject.)

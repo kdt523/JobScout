@@ -23,8 +23,16 @@ def main() -> None:
 
     print("\nRole spec:", result["spec"].model_dump_json(indent=2))
     print("Search plan:", result["plan"].model_dump_json(indent=2))
-    if result["assumptions"]:
-        print("Assumptions:", *result["assumptions"], sep="\n  - ")
+    print(f"\nSearches ({result['fetch_rounds']} round(s)):")
+    for s in result["searches"]:
+        source = "cache" if s["from_cache"] else "LIVE API"
+        print(f"  [{source}] {s['args']} -> {s['returned']} returned, {s['added']} new relevant"
+              + (f"  ERROR: {s['error']}" if s["error"] else ""))
+    live = sum(not s["from_cache"] and not s["error"] for s in result["searches"])
+    print(f"Relevant postings: {len(result['postings'])} | live Adzuna calls this run: {live}")
+    for label, items in (("Assumptions", result["assumptions"]), ("Notes", result["notes"])):
+        if items:
+            print(f"{label}:", *items, sep="\n  - ")
 
 
 if __name__ == "__main__":

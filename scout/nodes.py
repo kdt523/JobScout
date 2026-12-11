@@ -3,9 +3,11 @@
 from langgraph.types import interrupt
 
 from scout import llm, prompts
-from scout.config import MAX_CLARIFY_ROUNDS, MAX_QUESTIONS
+from scout.analysis import merge_new
+from scout.config import MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, MIN_POSTINGS
 from scout.schemas import Assessment, SearchPlan
-from scout.state import ScoutState
+from scout.state import ScoutState, SearchLog
+from scout.tools import search_jobs
 
 
 def assess_request(state: ScoutState) -> dict:
@@ -49,3 +51,45 @@ def plan_search(state: ScoutState) -> dict:
     plan.titles = plan.titles[:4] or [state["spec"].role]
     plan.max_days_old = min(max(plan.max_days_old, 7), 60)
     return {"plan": plan}
+
+
+def fetch_postings(state: ScoutState) -> dict:
+    """One search round: the model picks the search_jobs calls, code runs them within the call budget."""
+    plan, round_ = state["plan"], state["fetch_rounds"] + 1
+    calls = llm.tool_calls(
+        [search_jobs],
+        prompts.FETCH_SYSTEM.format(max_calls=MAX_CALLS_PER_ROUND),
+        prompts.fetch_user(plan.model_dump_json(), state["searches"], len(state["postings"]), MIN_POSTINGS, round_),
+    )
+    done = [s["args"] for s in state["searches"]]
+    args_list = [c["args"] for c in calls if c["name"] == "search_jobs" and c["args"] not in done]
+    if not args_list and round_ == 1:  # the model made no usable call: fall back to the plan itself
+        args_list = [{"title": plan.titles[0], "where": plan.where, "country": plan.country,
+                      "max_days_old": plan.max_days_old}]
+
+    found, searches, notes = [], [], []
+    for args in args_list[:MAX_CALLS_PER_ROUND]:
+        log = SearchLog(args=args, returned=0, added=0, total=None, from_cache=False, error=None)
+        try:
+            result = search_jobs.invoke(args)
+            new = merge_new(state["postings"] + found, result["postings"], plan.titles)
+            found += new
+            log.update(returned=len(result["postings"]), added=len(new), total=result["total"],
+                       from_cache=result["from_cache"])
+        except Exception as e:  # API down, rate-limited or bad args: record it and carry on
+            log["error"] = f"{type(e).__name__}: {e}"[:200]
+            notes.append(f"Search {args} failed: {log['error']}")
+        searches.append(log)
+
+    have = len(state["postings"]) + len(found)
+    if have < MIN_POSTINGS and round_ >= MAX_FETCH_ROUNDS:
+        notes.append(f"Only {have} relevant postings found after {MAX_FETCH_ROUNDS - 1} broadened searches; "
+                     "findings are based on this smaller sample.")
+    return {"postings": found, "searches": searches, "fetch_rounds": round_, "notes": notes}
+
+
+def broaden(state: ScoutState) -> dict:
+    """Too few postings: allow older ads. The next fetch round also widens titles and area."""
+    plan = state["plan"].model_copy(update={"max_days_old": 60})
+    return {"plan": plan, "notes": [f"Round {state['fetch_rounds']} found only {len(state['postings'])} "
+                                    f"relevant postings (wanted {MIN_POSTINGS}); broadened the search."]}

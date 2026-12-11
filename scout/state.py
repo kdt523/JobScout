@@ -4,11 +4,21 @@ import operator
 from typing import Annotated, TypedDict
 
 from scout.schemas import RoleSpec, SearchPlan
+from scout.tools import Posting
 
 
 class Clarification(TypedDict):
     question: str
     answer: str
+
+
+class SearchLog(TypedDict):
+    args: dict              # exactly what the model passed to search_jobs
+    returned: int           # postings the API returned for this call
+    added: int              # of those, relevant and not duplicates
+    total: int | None       # matches the API reports across all pages
+    from_cache: bool
+    error: str | None
 
 
 class ScoutState(TypedDict):
@@ -20,10 +30,15 @@ class ScoutState(TypedDict):
     clarify_rounds: int            # how many times we have paused to ask
     assumptions: list[str]         # guesses made to fill gaps; shown in the brief's run notes
     plan: SearchPlan | None        # titles, location, country and date range for the jobs API
+    postings: Annotated[list[Posting], operator.add]  # relevant, de-duplicated postings, appended per round
+    searches: Annotated[list[SearchLog], operator.add]  # every search call made, for run notes and debugging
+    fetch_rounds: int              # search rounds done (first search + broadenings)
+    notes: Annotated[list[str], operator.add]  # run notes: broadenings, API errors, shortfalls
 
 
 def initial_state(request: str) -> ScoutState:
     return ScoutState(
         request=request.strip(), spec=None, is_clear=False, questions=[],
         clarifications=[], clarify_rounds=0, assumptions=[], plan=None,
+        postings=[], searches=[], fetch_rounds=0, notes=[],
     )

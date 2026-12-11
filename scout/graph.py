@@ -3,10 +3,15 @@
 from typing import Literal
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
-from scout.nodes import assess_request, clarify, plan_search
+from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
+from scout.nodes import assess_request, broaden, clarify, fetch_postings, plan_search
 from scout.state import ScoutState
+
+# Our own Pydantic types stored in state; the checkpointer restores only types listed here.
+_SERDE = JsonPlusSerializer(allowed_msgpack_modules=[("scout.schemas", "RoleSpec"), ("scout.schemas", "SearchPlan")])
 
 
 def route_after_assess(state: ScoutState) -> Literal["clarify", "plan_search"]:
@@ -14,17 +19,28 @@ def route_after_assess(state: ScoutState) -> Literal["clarify", "plan_search"]:
     return "plan_search" if state["is_clear"] else "clarify"
 
 
+def route_after_fetch(state: ScoutState) -> Literal["broaden", "__end__"]:
+    """Decision 2: enough relevant postings? If not, broaden, at most twice; then go on with what we have."""
+    if len(state["postings"]) >= MIN_POSTINGS or state["fetch_rounds"] >= MAX_FETCH_ROUNDS:
+        return END
+    return "broaden"
+
+
 def build_graph(checkpointer=None):
     g = StateGraph(ScoutState)
     g.add_node("assess_request", assess_request)
     g.add_node("clarify", clarify)
     g.add_node("plan_search", plan_search)
+    g.add_node("fetch_postings", fetch_postings)
+    g.add_node("broaden", broaden)
 
     g.add_edge(START, "assess_request")
     g.add_conditional_edges("assess_request", route_after_assess)
     # Answers go back through assess_request, so a vague answer can be caught and asked again.
     g.add_edge("clarify", "assess_request")
-    g.add_edge("plan_search", END)
+    g.add_edge("plan_search", "fetch_postings")
+    g.add_conditional_edges("fetch_postings", route_after_fetch)
+    g.add_edge("broaden", "fetch_postings")
 
     # The checkpointer saves state after every node; that is what lets a paused run resume.
-    return g.compile(checkpointer=checkpointer or InMemorySaver())
+    return g.compile(checkpointer=checkpointer or InMemorySaver(serde=_SERDE))

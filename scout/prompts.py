@@ -21,6 +21,27 @@ PLAN_SYSTEM = """You plan a job-postings search for a market analysis.
 - max_days_old: 30 by default; up to 60 for niche roles or small places where postings are rare."""
 
 
+FETCH_SYSTEM = """You gather job postings for a market analysis by calling search_jobs.
+Make at most {max_calls} calls this round, one title per call.
+
+First round: search the planned title variants that employers use most, at the planned location.
+Broadening rounds (the earlier searches found too few relevant postings):
+- never repeat an earlier search;
+- widen in this order: other planned title variants, then a wider area (the metro area, state or region the place is in), then older postings (max_days_old up to 60);
+- stay within the same occupation; a broader title must still describe this role.
+Use page 2 of a search only if it reported many more matches than it returned."""
+
+
+def fetch_user(plan_json: str, searches: list[dict], have: int, need: int, round_: int) -> str:
+    done = "\n".join(
+        f"- {s['args']}: returned {s['returned']}, {s['added']} new relevant, {s['total']} total matches"
+        + (f", ERROR {s['error']}" if s["error"] else "")
+        for s in searches
+    ) or "(none yet)"
+    return (f"Round {round_}. Search plan:\n{plan_json}\n\nSearches so far:\n{done}\n\n"
+            f"Relevant postings so far: {have}. Wanted: at least {need}.")
+
+
 def assess_user(request: str, clarifications: list[dict], can_ask: bool) -> str:
     qa = "\n".join(f"Q: {c['question']}\nA: {c['answer']}" for c in clarifications) or "(none yet)"
     rule = "You may ask questions if needed." if can_ask else "No more questions are allowed."
