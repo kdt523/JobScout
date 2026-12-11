@@ -2,20 +2,27 @@
 
 from functools import cache
 
-from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
 
-from scout.config import LLM_MODEL
+from scout.config import llm_model
 
 
 @cache
-def chat() -> ChatAnthropic:
-    # The SDK retries rate limits and timeouts itself (max_retries).
-    return ChatAnthropic(model=LLM_MODEL, max_tokens=8000, max_retries=3, default_request_timeout=120)
+def chat() -> BaseChatModel:
+    """Build the model named in LLM_MODEL as "provider:model". Retries on rate limits and timeouts are built in."""
+    provider, _, name = llm_model().partition(":")
+    if provider == "google_genai":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        return ChatGoogleGenerativeAI(model=name, max_output_tokens=8000, max_retries=3, timeout=120)
+    if provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+        return ChatAnthropic(model=name, max_tokens=8000, max_retries=3, default_request_timeout=120)
+    raise RuntimeError(f"Unsupported LLM_MODEL provider '{provider}'. Use google_genai:<model> or anthropic:<model>.")
 
 
 def structured[T: BaseModel](schema: type[T], system: str, user: str) -> T:
-    # json_schema uses the API's native structured output. The default
-    # "function_calling" method forces a tool call, which current Claude models reject.
+    # json_schema uses the provider's native structured output, which the API enforces.
+    # (On Claude, the "function_calling" method forces a tool call, which current models reject.)
     model = chat().with_structured_output(schema, method="json_schema")
     return model.invoke([("system", system), ("human", user)])

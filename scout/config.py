@@ -14,7 +14,10 @@ def _require(name: str) -> str:
     return value
 
 
-LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
+def llm_model() -> str:
+    """Model as "provider:model", e.g. google_genai:<name> or anthropic:claude-opus-5-5."""
+    return _require("LLM_MODEL")
+
 
 MAX_CLARIFY_ROUNDS = 2   # pauses for questions before proceeding on stated assumptions
 MAX_QUESTIONS = 3        # per pause, as the brief requires
