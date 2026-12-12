@@ -1,11 +1,12 @@
 """Graph nodes. Each takes the state and returns only the fields it changes."""
 
+from collections import Counter
 from datetime import date
 
 from langgraph.types import interrupt
 
 from scout import brief, llm, prompts
-from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, merge_new
+from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, is_relevant, merge_new
 from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, MIN_POSTINGS,
                           SKILL_BATCH_SIZE)
 from scout.schemas import Assessment, BriefDraft, SearchPlan, SkillExtraction
@@ -77,13 +78,14 @@ def fetch_postings(state: ScoutState) -> dict:
     for args in args_list[:MAX_CALLS_PER_ROUND]:
         if len(state["postings"]) + len(found) >= MIN_POSTINGS:
             break  # enough already: do not spend another API call
-        log = SearchLog(args=args, returned=0, added=0, total=None, from_cache=False, error=None)
+        log = SearchLog(args=args, returned=0, added=0, off_role={}, total=None, from_cache=False, error=None)
         try:
             result = search_jobs.invoke(args)
             new = merge_new(state["postings"] + found, result["postings"], plan.titles)
             found += new
             log.update(returned=len(result["postings"]), added=len(new), total=result["total"],
-                       from_cache=result["from_cache"])
+                       from_cache=result["from_cache"],
+                       off_role={p["id"]: p["title"] for p in result["postings"] if not is_relevant(p["title"], plan.titles)})
         except Exception as e:  # API down, rate-limited or bad args: record it and carry on
             log["error"] = f"{type(e).__name__}: {e}"[:200]
             notes.append(f"Search {args} failed: {log['error']}")
@@ -91,8 +93,8 @@ def fetch_postings(state: ScoutState) -> dict:
 
     have = len(state["postings"]) + len(found)
     if have < MIN_POSTINGS and round_ >= MAX_FETCH_ROUNDS:
-        notes.append(f"Only {have} relevant postings found after {MAX_FETCH_ROUNDS - 1} broadened searches; "
-                     "findings are based on this smaller sample.")
+        notes.append(f"{have} relevant postings found after {MAX_FETCH_ROUNDS - 1} broadenings"
+                     + ("; findings are based on this smaller sample." if have else "."))
     return {"postings": found, "searches": searches, "fetch_rounds": round_, "notes": notes}
 
 
@@ -109,6 +111,11 @@ def analyse_market(state: ScoutState) -> dict:
                      f"no conversion to {wanted} was made.")
     if pay["hourly_converted"]:
         notes.append(f"{pay['hourly_converted']} hourly pay figures were annualised at {HOURS_PER_YEAR} hours a year.")
+    near = Counter({i: t for s in state["searches"] for i, t in s["off_role"].items()}.values())  # one per ad
+    if len(postings) < MIN_POSTINGS and near:  # thin results: show what the market posts instead
+        titles = ", ".join(f"{t} ({n})" for t, n in near.most_common(5))
+        notes.append(f"The searches also returned {sum(near.values())} ads under other titles, left out as "
+                     f"different roles. Most common: {titles}.")
     if state["spec"].work_mode:
         notes.append(f"The jobs API cannot filter by work mode, so postings are not limited to {state['spec'].work_mode} roles.")
 
@@ -161,5 +168,5 @@ def extract_skills(postings: list[Posting]) -> tuple[list[list[str]], list[str]]
 def broaden(state: ScoutState) -> dict:
     """Too few postings: allow older ads. The next fetch round also widens titles and area."""
     plan = state["plan"].model_copy(update={"max_days_old": 60})
-    return {"plan": plan, "notes": [f"Round {state['fetch_rounds']} found only {len(state['postings'])} "
-                                    f"relevant postings (wanted {MIN_POSTINGS}); broadened the search."]}
+    return {"plan": plan, "notes": [f"Round {state['fetch_rounds']}: {len(state['postings'])} relevant postings "
+                                    f"so far (wanted {MIN_POSTINGS}); broadened the search."]}

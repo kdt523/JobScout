@@ -17,6 +17,7 @@ class SearchLog(TypedDict):
     args: dict              # exactly what the model passed to search_jobs
     returned: int           # postings the API returned for this call
     added: int              # of those, relevant and not duplicates
+    off_role: dict[str, str]  # id -> title of postings returned but left out as a different occupation
     total: int | None       # matches the API reports across all pages
     from_cache: bool
     error: str | None

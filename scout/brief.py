@@ -11,7 +11,7 @@ from datetime import date
 from scout.config import CONFIDENCE_DEMAND, CONFIDENCE_PAY, CONFIDENCE_SKILLS, MIN_PAY_FOR_BAND
 from scout.schemas import (QA, BriefDraft, Confidence, HiringOutlook, Insight, MarketBrief, Recommendations,
                            RunNotes, SalaryBand)
-from scout.state import ScoutState
+from scout.state import ScoutState, SearchLog
 
 DATA_CAVEATS = [
     "Pay figures use employer-stated salaries only; Adzuna's estimated salaries are excluded.",
@@ -111,6 +111,13 @@ def numbers_ok(text: str, evidence: str) -> bool:
     return _numbers(text) <= allowed
 
 
+def search_line(s: SearchLog) -> str:
+    a = s["args"]
+    where = f"{a.get('title')} in {a.get('where')} ({a.get('country')}, last {a.get('max_days_old', 30)} days"
+    where += f", page {a['page']})" if a.get("page", 1) != 1 else ")"
+    return f"{where}: failed ({s['error']})" if s["error"] else f"{where}: {s['returned']} returned, {s['added']} kept"
+
+
 def fallback_draft(state: ScoutState) -> BriefDraft:
     """Code-written brief text, used when the model fails or writes figures we cannot trace."""
     spec, d = state["spec"], state["analysis"]["demand"]
@@ -155,7 +162,7 @@ def assemble(state: ScoutState, insights: list[Insight], draft: BriefDraft, evid
         run_notes=RunNotes(
             questions=[QA(**c) for c in state["clarifications"]],
             postings_analysed=len(state["postings"]),
-            searches=len(state["searches"]),
+            searches=[search_line(s) for s in state["searches"]],
             assumptions=state["assumptions"] + DATA_CAVEATS,
             notes=state["notes"] + notes,
         ),

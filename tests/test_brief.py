@@ -26,10 +26,12 @@ def test_markdown_has_every_required_section():
                                                                period="annual", postings=6, confidence="Low")),
         outlook=HiringOutlook(rating="Competitive", reason="Many employers."),
         run_notes=RunNotes(questions=[QA(question="Which city?", answer="Bangalore")], postings_analysed=50,
-                           searches=2, assumptions=["Pay is employer-stated only."], notes=[]),
+                           searches=["Analyst in Pune (in, last 30 days): 50 returned, 40 kept"],
+                           assumptions=["Pay is employer-stated only."], notes=[]),
     )
     md = to_markdown(b)
     for part in ("## Summary", "## Hiring outlook: 🟡 Competitive", "## Insights", "| Pay | Median INR 1,275,000. | Low | 6 |",
                  "## Recommendations", "INR 1,100,000 – 1,562,500 a year (middle 50% of 6 employer-stated salaries; Low confidence)", "SQL, Power BI", "## Run notes",
-                 "Which city? → *Bangalore*", "The Adzuna API"):
+                 "Which city? → *Bangalore*", "The Adzuna API",
+                 "  - Analyst in Pune (in, last 30 days): 50 returned, 40 kept"):
         assert part in md, part

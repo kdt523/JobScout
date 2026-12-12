@@ -101,7 +101,7 @@ class QA(BaseModel):
 class RunNotes(BaseModel):
     questions: list[QA]
     postings_analysed: int
-    searches: int               # search calls made, cached or live
+    searches: list[str]         # each search made and what it found
     assumptions: list[str]
     notes: list[str]
 

@@ -39,8 +39,9 @@ def to_markdown(b: MarketBrief) -> str:
         "- **Lead the job description with:** no skills could be extracted",
         "",
         "## Run notes",
-        f"- **Postings analysed:** {notes.postings_analysed} "
-        f"(from {notes.searches} search{'es' if notes.searches != 1 else ''})",
+        f"- **Postings analysed:** {notes.postings_analysed}",
+        "- **Searches:**" if notes.searches else "- **Searches:** none",
+        *[f"  - {s}" for s in notes.searches],
     ]
     if notes.questions:
         lines.append("- **Questions asked:**")

@@ -157,7 +157,17 @@ def test_too_few_postings_broadens_at_most_twice(monkeypatch):
     assert result["fetch_rounds"] == MAX_FETCH_ROUNDS and len(search.calls) == MAX_FETCH_ROUNDS
     assert len(result["postings"]) == 3
     assert result["plan"].max_days_old == 60  # broaden widened the date range
-    assert "Only 3 relevant postings" in result["notes"][-1]
+    assert "3 relevant postings found after 2 broadenings; findings are based on" in result["notes"][-1]
+
+
+def test_thin_results_name_the_titles_left_out(monkeypatch):
+    mixed = [posting(1), posting(2, "Marine Consultant"), posting(3, "Marine Consultant"), posting(4, "Zoologist")]
+    fake_world(monkeypatch, [assessment(True)], batches=[mixed, mixed])  # the same ads found by two searches
+    _, _, result = run("Data Analyst, Bangalore")
+    b = result["brief"]
+    assert len(result["postings"]) == 1
+    assert any("3 ads under other titles" in n and "Marine Consultant (2), Zoologist (1)" in n for n in b.run_notes.notes)
+    assert b.run_notes.searches[0] == "Data Analyst in place1-0 (in, last 30 days): 4 returned, 1 kept"
 
 
 def test_api_error_is_recorded_not_raised(monkeypatch):
