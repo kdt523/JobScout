@@ -116,12 +116,12 @@ def fallback_draft(state: ScoutState) -> BriefDraft:
     spec, d = state["spec"], state["analysis"]["demand"]
     if not d["postings"]:
         return BriefDraft(
-            summary=f"No relevant postings were found for {spec.role} in {spec.location}, even after broadening "
-                    "the search, so no market figures can be given.",
+            summary=f"No relevant postings were found for {spec.role} in {spec.location}, so no market figures "
+                    "can be given. The run notes say why.",
             job_title=spec.role,
             outlook="Hard to fill",
-            outlook_reason="No postings were found even after broadening; the role appears rare here, "
-                           "so expect a long search. Check the role and location first.",
+            outlook_reason="No postings data: the role is rare here or the location is not covered. "
+                           "Check both before relying on this rating.",
         )
     return BriefDraft(
         summary=f"{d['postings']} relevant postings for {spec.role} in {spec.location} were analysed. "

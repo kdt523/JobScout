@@ -79,9 +79,16 @@ class Demand(TypedDict):
     market_total: int | None        # matching ads the jobs API reports in total, beyond those fetched
 
 
+def _posted(p: Posting) -> date | None:
+    try:
+        return date.fromisoformat(p["created"][:10])
+    except ValueError:
+        return None
+
+
 def demand(postings: list[Posting], today: date, market_total: int | None) -> Demand:
-    ages = [(today - date.fromisoformat(p["created"][:10])).days for p in postings if p["created"]]
-    dates = sorted(p["created"][:10] for p in postings if p["created"])
+    dates = sorted(d for d in map(_posted, postings) if d)
+    ages = [(today - d).days for d in dates]
     employers = Counter(p["company"] for p in postings if p["company"] != "Unknown")
     return Demand(
         postings=len(postings),
@@ -89,8 +96,8 @@ def demand(postings: list[Posting], today: date, market_total: int | None) -> De
         top_employers=[Employer(name=n, postings=c) for n, c in employers.most_common(5)],
         posted_last_7_days=sum(a <= 7 for a in ages),
         posted_last_30_days=sum(a <= 30 for a in ages),
-        newest=dates[-1] if dates else None,
-        oldest=dates[0] if dates else None,
+        newest=dates[-1].isoformat() if dates else None,
+        oldest=dates[0].isoformat() if dates else None,
         market_total=market_total,
     )
 

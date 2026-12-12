@@ -48,17 +48,17 @@ def _get(country: str, page: int, params: dict) -> tuple[dict, bool]:
 
     app_id, app_key = adzuna_credentials()
     query = {**params, "app_id": app_id, "app_key": app_key, "content-type": "application/json"}
-    for attempt in range(2):  # one retry only: each attempt may spend scarce quota
+    for attempt in range(2):  # one retry, only for transient failures: each attempt may spend scarce quota
         try:
             resp = httpx.get(API.format(country=country, page=page), params=query, timeout=20)
-            if resp.status_code == 429 or resp.status_code >= 500:
-                raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
-            resp.raise_for_status()
-            break
-        except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.TransportError):
-            if attempt == 1:
+            if resp.status_code != 429 and resp.status_code < 500:
+                break
+        except httpx.TransportError:  # timeouts included
+            if attempt:
                 raise
+        if not attempt:
             time.sleep(3)
+    resp.raise_for_status()  # 4xx such as bad keys or bad params: retrying would not help
 
     data = resp.json()
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -89,7 +89,7 @@ def search_jobs(title: str, where: str, country: AdzunaCountry, max_days_old: in
     Args:
         title: one job title to search for, e.g. "Data Analyst".
         where: city or region, e.g. "Bangalore" or "Texas".
-        country: two-letter Adzuna country code of that location.
+        country: two-letter Adzuna country code of that location ("gb" for the UK).
         max_days_old: only postings newer than this many days.
         page: results page, starting at 1.
     """

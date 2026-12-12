@@ -23,6 +23,11 @@ def route_after_assess(state: ScoutState) -> Literal["clarify", "plan_search"]:
     return "plan_search" if state["is_clear"] else "clarify"
 
 
+def route_after_plan(state: ScoutState) -> Literal["fetch_postings", "analyse_market"]:
+    """No jobs data for the country: skip searching rather than search the wrong market."""
+    return "fetch_postings" if state["plan"].country else "analyse_market"
+
+
 def route_after_fetch(state: ScoutState) -> Literal["broaden", "analyse_market"]:
     """Decision 2: enough relevant postings? If not, broaden, at most twice; then go on with what we have."""
     if len(state["postings"]) >= MIN_POSTINGS or state["fetch_rounds"] >= MAX_FETCH_ROUNDS:
@@ -44,7 +49,7 @@ def build_graph(checkpointer=None):
     g.add_conditional_edges("assess_request", route_after_assess)
     # Answers go back through assess_request, so a vague answer can be caught and asked again.
     g.add_edge("clarify", "assess_request")
-    g.add_edge("plan_search", "fetch_postings")
+    g.add_conditional_edges("plan_search", route_after_plan)
     g.add_conditional_edges("fetch_postings", route_after_fetch)
     g.add_edge("broaden", "fetch_postings")
     g.add_edge("analyse_market", "write_brief")

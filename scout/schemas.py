@@ -46,7 +46,8 @@ class SearchPlan(BaseModel):
 
     titles: list[str] = Field(description="2-4 job title variants, most specific first.")
     where: str = Field(description="Location string for the jobs API, e.g. 'Bangalore' or 'Austin, Texas'.")
-    country: AdzunaCountry = Field(description="Two-letter Adzuna country code for the location.")
+    country: AdzunaCountry | None = Field(
+        description="Two-letter Adzuna country code for the location; null if its country is not in the list.")
     max_days_old: int = Field(description="Only postings newer than this many days (7-60).")
 
 

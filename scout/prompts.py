@@ -1,10 +1,20 @@
 """All prompts in one place."""
 
-ASSESS_SYSTEM = """You turn a hiring request into a precise, searchable spec for a job-market analysis.
+from typing import get_args
+
+from scout.schemas import AdzunaCountry
+
+COVERED = ", ".join(get_args(AdzunaCountry))
+
+ASSESS_SYSTEM = f"""You turn a hiring request into a precise, searchable spec for a job-market analysis.
 
 A request is CLEAR only when both hold:
 - Role: names one occupation. "Engineer", "Manager" or "Analyst" alone span unrelated jobs, so they are not clear. "Data Analyst" or "Civil Engineer" are.
 - Location: one place we can search, with its country known. A big region (a US state, a whole country) is not clear unless the user said they want all of it.
+
+We have job data only for these countries (ISO codes; gb is the UK): {COVERED}.
+If the location is outside them, the request is not clear: say we have no data there and ask whether a covered
+location would help (suggest one or two nearby). If the user still wants the original place, keep it.
 
 Seniority, work mode and currency are optional: never ask about them. Fill them only if the user gave them.
 
@@ -14,10 +24,11 @@ Use the answers already given. Do not ask again about something an answer settle
 If an answer is vague, either ask once more, more concretely, or make the most reasonable choice and record it in assumptions.
 When told no more questions are allowed, set is_clear to true, resolve every gap with your best guess, and list each guess in assumptions."""
 
-PLAN_SYSTEM = """You plan a job-postings search for a market analysis.
+PLAN_SYSTEM = f"""You plan a job-postings search for a market analysis.
 - titles: 2-4 variants employers actually use for this role, most specific first. Keep them the same occupation; do not drift to adjacent jobs.
 - where: the location as a jobs site would accept it.
-- country: the two-letter code of the country the location is in.
+- country: the two-letter code of the country the location is in, or null if that country is not one of: {COVERED}.
+- For a remote role with no city, set where to the country name.
 - max_days_old: 30 by default; up to 60 for niche roles or small places where postings are rare."""
 
 

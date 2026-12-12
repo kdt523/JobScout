@@ -40,6 +40,8 @@ def clarify(state: ScoutState) -> dict:
     answers = interrupt({"questions": state["questions"]})
     if isinstance(answers, str):
         answers = [answers]
+    elif isinstance(answers, dict):  # e.g. from a form: {question: answer}
+        answers = [answers.get(q, "") for q in state["questions"]]
     pairs = zip(state["questions"], list(answers) + [""] * len(state["questions"]))
     return {
         "clarifications": [{"question": q, "answer": (a or "").strip() or "(no answer)"} for q, a in pairs],
@@ -53,7 +55,8 @@ def plan_search(state: ScoutState) -> dict:
     plan = llm.structured(SearchPlan, prompts.PLAN_SYSTEM, prompts.plan_user(state["spec"].model_dump_json()))
     plan.titles = plan.titles[:4] or [state["spec"].role]
     plan.max_days_old = min(max(plan.max_days_old, 7), 60)
-    return {"plan": plan}
+    notes = [] if plan.country else [f"Adzuna has no job data for {state['spec'].location}, so no search was made."]
+    return {"plan": plan, "notes": notes}
 
 
 def fetch_postings(state: ScoutState) -> dict:
@@ -101,11 +104,13 @@ def analyse_market(state: ScoutState) -> dict:
     pay = compensation(postings, plan.country)
 
     wanted = state["spec"].currency
-    if wanted and wanted.upper() != pay["currency"]:
+    if pay["disclosed"] and wanted and wanted.upper() != pay["currency"]:
         notes.append(f"Pay is reported in {pay['currency']}, the currency of the postings; "
                      f"no conversion to {wanted} was made.")
     if pay["hourly_converted"]:
         notes.append(f"{pay['hourly_converted']} hourly pay figures were annualised at {HOURS_PER_YEAR} hours a year.")
+    if state["spec"].work_mode:
+        notes.append(f"The jobs API cannot filter by work mode, so postings are not limited to {state['spec'].work_mode} roles.")
 
     analysis = Analysis(
         demand=demand(postings, date.today(), market_total),

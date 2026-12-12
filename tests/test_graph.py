@@ -39,7 +39,8 @@ DRAFT = BriefDraft(summary="A steady market.", job_title="Data Analyst", outlook
                    outlook_reason="Many employers are hiring.")
 
 
-def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills_fail=False, draft=DRAFT):
+def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills_fail=False, draft=DRAFT,
+               plan=PLAN):
     """Script the model and the jobs API. Returns (prompts the model saw, the fake search tool)."""
     seen = []
     round_no = iter(range(1, 100))
@@ -58,7 +59,7 @@ def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills
             if isinstance(draft, Exception):
                 raise draft
             return draft
-        return PLAN
+        return plan
 
     def tool_calls(tools, system, user):
         r = next(round_no)
@@ -121,6 +122,13 @@ def test_vague_answers_stop_after_max_rounds(monkeypatch):
     last_assess = [u for u in seen if u.startswith("Hiring request:")][-1]
     assert "No more questions are allowed." in last_assess
     assert result["assumptions"] == ["Assumed software engineer"]
+
+
+def test_resume_as_question_answer_dict(monkeypatch):
+    fake_world(monkeypatch, [assessment(False, ["Q1?", "Q2?"]), assessment(True)])
+    graph, config, _ = run("Engineer")
+    result = graph.invoke(Command(resume={"Q2?": "Austin"}), config)
+    assert [c["answer"] for c in result["clarifications"]] == ["(no answer)", "Austin"]
 
 
 @pytest.mark.parametrize("resume", ["", [], "just one string"])
@@ -257,3 +265,33 @@ def test_brief_with_no_postings_says_so(monkeypatch):
     b = result["brief"]
     assert b.insights == [] and "No relevant postings" in b.summary
     assert b.outlook.rating == "Hard to fill"
+
+
+# --- Edge cases ---
+
+def test_uncovered_country_skips_search_and_says_why(monkeypatch):
+    tokyo = PLAN.model_copy(update={"where": "Tokyo", "country": None})
+    _, search = fake_world(monkeypatch, [assessment(True)], plan=tokyo)
+    _, _, result = run("Data Analyst, Tokyo")
+    b = result["brief"]
+    assert search.calls == [] and result["searches"] == []
+    assert any("no job data" in n for n in b.run_notes.notes)
+    assert "No relevant postings" in b.summary
+
+
+def test_notes_only_when_relevant(monkeypatch):
+    spec = RoleSpec(role="Data Analyst", location="Bangalore", currency="USD", work_mode="remote")
+    fake_world(monkeypatch, [Assessment(spec=spec, is_clear=True, questions=[], assumptions=[])])
+    _, _, result = run("Remote Data Analyst, Bangalore, pay in USD")
+    notes = " ".join(result["notes"])
+    assert "work mode" in notes
+    assert "conversion" not in notes  # no posting states pay, so there is nothing to convert
+
+
+def test_cli_runner_pauses_then_finishes(monkeypatch, capsys):
+    from main import run as cli_run
+    fake_world(monkeypatch, [assessment(False, ["Which engineer?"]), assessment(True)])
+    graph, config = build_graph(), {"configurable": {"thread_id": str(uuid.uuid4())}}
+    assert cli_run(graph, initial_state("Engineer"), config) == ["Which engineer?"]
+    assert cli_run(graph, Command(resume=["Software"]), config) is None
+    assert graph.get_state(config).values["brief"] and "done: write_brief" in capsys.readouterr().out

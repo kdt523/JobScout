@@ -9,6 +9,13 @@ def p(id_, title, company="Acme", location="Austin"):
     return {"id": id_, "title": title, "company": company, "location": location}
 
 
+def test_bad_dates_are_skipped_not_fatal():
+    posts = [{"company": "A", "created": "2026-12-10T00:00:00Z"}, {"company": "B", "created": "not a date"},
+             {"company": "C", "created": ""}]
+    d = demand(posts, date(2026, 12, 12), None)
+    assert d["postings"] == 3 and d["posted_last_7_days"] == 1 and d["newest"] == d["oldest"] == "2026-12-10"
+
+
 def test_relevance_needs_every_word_of_one_variant():
     variants = ["Software Engineer", "Software Developer"]
     assert is_relevant("Senior Software Engineer, Payments", variants)
