@@ -62,6 +62,7 @@ graph TD
 | Tool bound to the model | `search_jobs` (`@tool`, `scout/tools.py`) via `bind_tools` in `fetch_postings` |
 | Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
 | Batching over 200 postings | `extract_skills` sends 200 postings per call and merges exactly (Python does the counting) |
+| Long-term memory (Store) | `scout/memory.py`: a `SqliteStore` keeps each user's stated currency and work mode across runs; a later request that leaves them out uses the saved values, listed in the brief's assumptions |
 | Retry and fallback model | `scout/llm.py`: retry on per-minute rate limits, then fall back along `LLM_FALLBACK_MODELS` |
 
 ### The state, field by field
@@ -132,7 +133,9 @@ python main.py "Engineer, Texas" --out samples/engineer-texas
 ```
 
 If the request is ambiguous the agent asks up to 3 questions. Before searching it shows the plan: press Enter to
-approve, or type a change such as "also search BI Analyst, last 60 days" (`--no-review` skips this). Each run writes three files to
+approve, or type a change such as "also search BI Analyst, last 60 days" (`--no-review` skips this).
+A currency or work mode you state is remembered for next time (`--user NAME` keeps separate preferences per client;
+they are stored in `.cache/preferences.db`). Each run writes three files to
 `runs/<request>/` (or `--out`):
 
 | File | Contents |
@@ -175,6 +178,7 @@ scout/llm.py        model setup, retry and fallback
 scout/tools.py      the search_jobs tool (Adzuna, cached on disk)
 scout/analysis.py   demand, pay and skill statistics (pure Python)
 scout/brief.py      insights, confidence, number guard, brief assembly
+scout/memory.py     saved preferences (LangGraph Store)
 scout/render.py     Markdown and file output
 ```
 

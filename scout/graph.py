@@ -7,6 +7,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
 from scout import schemas
+from scout.memory import Context
 from scout.config import MAX_FETCH_ROUNDS, MAX_PLAN_EDITS
 from scout.nodes import (analyse_market, assess_request, broaden, clarify, fetch_postings, plan_search,
                          review_plan, write_brief)
@@ -45,8 +46,8 @@ def route_after_fetch(state: ScoutState) -> Literal["broaden", "analyse_market"]
     return "broaden"
 
 
-def build_graph(checkpointer=None):
-    g = StateGraph(ScoutState)
+def build_graph(checkpointer=None, store=None):
+    g = StateGraph(ScoutState, context_schema=Context)
     g.add_node("assess_request", assess_request)
     g.add_node("clarify", clarify)
     g.add_node("plan_search", plan_search)
@@ -68,4 +69,5 @@ def build_graph(checkpointer=None):
     g.add_edge("write_brief", END)
 
     # The checkpointer saves state after every node; that is what lets a paused run resume.
-    return g.compile(checkpointer=checkpointer or InMemorySaver(serde=_SERDE))
+    # The store keeps long-term memory (saved preferences) across threads and runs.
+    return g.compile(checkpointer=checkpointer or InMemorySaver(serde=_SERDE), store=store)

@@ -55,8 +55,8 @@ the near-miss titles in the run notes.
 
 1. **Better skill coverage.** Snippets are about 500 characters, so skills are undercounted. Fetching the full ad
    text, or adding a second source, would let skill findings reach High confidence.
-2. **Plan approval and preferences.** A second `interrupt()` to approve the search plan before spending API calls,
-   and a LangGraph Store that remembers a client's usual currency and locations.
+2. **Currency conversion.** Saved and requested currencies are only noted today; converting pay with a dated
+   exchange rate would make cross-market comparisons possible.
 3. **Parallel searches** with the Send API, and a persistent checkpointer (SQLite) so a paused run survives a restart.
 4. **Supply-side signal.** The outlook is inferred from demand only; candidate supply data would make it measured.
 5. **A small web UI** over the same graph, showing the questions inline and the brief as a page.

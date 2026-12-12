@@ -3,9 +3,10 @@
 from collections import Counter
 from datetime import date
 
+from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
-from scout import brief, llm, prompts
+from scout import brief, llm, memory, prompts
 from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, is_relevant, merge_new
 from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_PLAN_EDITS,
                           MAX_QUESTIONS, SKILL_BATCH_SIZE,
@@ -15,8 +16,11 @@ from scout.state import Analysis, ScoutState, SearchLog
 from scout.tools import Posting, search_jobs
 
 
-def assess_request(state: ScoutState) -> dict:
-    """Normalise the request and decide whether it is clear enough to search."""
+def assess_request(state: ScoutState, runtime: Runtime[memory.Context]) -> dict:
+    """Normalise the request and decide whether it is clear enough to search.
+
+    Preferences the user stated are saved to the Store; saved ones fill what this request leaves out.
+    """
     can_ask = state["clarify_rounds"] < MAX_CLARIFY_ROUNDS
     result = llm.structured(
         Assessment,
@@ -24,12 +28,15 @@ def assess_request(state: ScoutState) -> dict:
         prompts.assess_user(state["request"], state["clarifications"], can_ask),
     )
     questions = result.questions[:MAX_QUESTIONS] if can_ask and not result.is_clear else []
+    user = runtime.context.user_id if runtime.context else "default"
+    spec, used = memory.apply_saved(result.spec, memory.recall(runtime.store, user))
+    memory.remember(runtime.store, user, result.spec)  # only what was stated, never what was filled in
     return {
-        "spec": result.spec,
+        "spec": spec,
         # Unclear but nothing to ask counts as clear: proceed on the stated assumptions.
         "is_clear": result.is_clear or not questions,
         "questions": questions,
-        "assumptions": result.assumptions,
+        "assumptions": result.assumptions + used,
     }
 
 
