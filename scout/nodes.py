@@ -69,6 +69,8 @@ def fetch_postings(state: ScoutState) -> dict:
 
     found, searches, notes = [], [], []
     for args in args_list[:MAX_CALLS_PER_ROUND]:
+        if len(state["postings"]) + len(found) >= MIN_POSTINGS:
+            break  # enough already: do not spend another API call
         log = SearchLog(args=args, returned=0, added=0, total=None, from_cache=False, error=None)
         try:
             result = search_jobs.invoke(args)

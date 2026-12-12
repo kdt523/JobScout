@@ -149,9 +149,15 @@ def test_irrelevant_and_duplicate_postings_are_dropped(monkeypatch):
 
 
 def test_calls_per_round_are_capped(monkeypatch):
-    _, search = fake_world(monkeypatch, [assessment(True)], calls_per_round=5)
+    _, search = fake_world(monkeypatch, [assessment(True)], batches=[[], [], []], calls_per_round=5)
     run("Data Analyst, Bangalore")
-    assert len(search.calls) == 2  # MAX_CALLS_PER_ROUND, though the model asked for 5
+    assert len(search.calls) == 2 * MAX_FETCH_ROUNDS  # MAX_CALLS_PER_ROUND per round, though the model asked for 5
+
+
+def test_stops_calling_once_enough_postings(monkeypatch):
+    _, search = fake_world(monkeypatch, [assessment(True)], calls_per_round=2)
+    run("Data Analyst, Bangalore")
+    assert len(search.calls) == 1  # the first call already met MIN_POSTINGS; the second was skipped
 
 
 def run_with(monkeypatch, batches):

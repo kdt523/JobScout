@@ -19,6 +19,11 @@ def llm_model() -> str:
     return _require("LLM_MODEL")
 
 
+def llm_fallbacks() -> list[str]:
+    """Optional comma-separated models to try, in order, when the main one fails."""
+    return [s.strip() for s in os.getenv("LLM_FALLBACK_MODELS", "").split(",") if s.strip()]
+
+
 MAX_CLARIFY_ROUNDS = 2   # pauses for questions before proceeding on stated assumptions
 MAX_QUESTIONS = 3        # per pause, as the brief requires
 
