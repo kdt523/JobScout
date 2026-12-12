@@ -1,0 +1,89 @@
+{
+  "role": "Software Engineer",
+  "location": "Austin, Texas",
+  "generated_on": "2026-12-12",
+  "summary": "The market for Software Engineer roles in Austin, Texas shows intense hiring activity with 29 of 50 postings in the last 7 days and strong concentration from top employers like Elastic. Please note that the employer-stated pay has low confidence as it is derived from only 6 postings, with 44 more showing only Adzuna estimates.",
+  "insights": [
+    {
+      "dimension": "demand",
+      "finding": "50 relevant postings from 27 employers were analysed; Adzuna lists 1,057 matching ads in total.",
+      "confidence": "High",
+      "postings": 50
+    },
+    {
+      "dimension": "demand",
+      "finding": "29 of 50 postings (58%) were posted in the last 7 days.",
+      "confidence": "High",
+      "postings": 50
+    },
+    {
+      "dimension": "demand",
+      "finding": "Top hiring employers: Elastic (12), Oracle Corporation (4), Charles Schwab (3); Elastic alone posted 24% of the ads.",
+      "confidence": "High",
+      "postings": 50
+    },
+    {
+      "dimension": "pay",
+      "finding": "Employer-stated pay has a median of USD 169,000 a year, with the middle 50% between USD 138,800 and USD 197,000 (from 6 postings).",
+      "confidence": "Low",
+      "postings": 6
+    },
+    {
+      "dimension": "pay",
+      "finding": "6 of 50 postings (12%) state a salary; 44 more show only Adzuna estimates.",
+      "confidence": "High",
+      "postings": 50
+    },
+    {
+      "dimension": "skills",
+      "finding": "Most requested skills, by postings naming them out of 19 that list skills: Java (5), Python (4), Linux (3), C/C++ (3), TypeScript (2), dbt (2).",
+      "confidence": "Medium",
+      "postings": 19
+    }
+  ],
+  "recommendations": {
+    "job_title": "Software Engineer",
+    "salary_band": {
+      "currency": "USD",
+      "low": 138800.0,
+      "high": 197000.0,
+      "period": "annual",
+      "postings": 6,
+      "confidence": "Low"
+    },
+    "top_skills": [
+      "Java",
+      "Python",
+      "Linux",
+      "C/C++",
+      "TypeScript"
+    ]
+  },
+  "outlook": {
+    "rating": "Hard to fill",
+    "reason": "High demand, fast-paced posting activity, and concentration among key employers make this role hard to fill."
+  },
+  "run_notes": {
+    "questions": [
+      {
+        "question": "Which kind of engineer: software, civil, mechanical, or electrical?",
+        "answer": "Software engineer"
+      },
+      {
+        "question": "Texas is a large state. Could you specify a city like Austin, Dallas, or Houston, or do you want to search all of Texas?",
+        "answer": "Austin"
+      }
+    ],
+    "postings_analysed": 50,
+    "searches": [
+      "Software Engineer in Austin, Texas (us, last 30 days): 50 returned, 50 kept"
+    ],
+    "assumptions": [
+      "Location resolved to Austin, Texas based on user clarification.",
+      "Pay figures use employer-stated salaries only; Adzuna's estimated salaries are excluded.",
+      "Skills come from the description snippets Adzuna provides (about 500 characters), so counts understate demand.",
+      "Postings show employer demand only; there is no data on candidate supply, so the outlook is inferred from demand."
+    ],
+    "notes": []
+  }
+}

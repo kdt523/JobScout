@@ -1,0 +1,137 @@
+# Talent Market Scout
+
+A LangGraph agent that turns a hiring request such as *"Data Analyst, Bangalore"* into a talent market brief:
+how many employers are hiring, what they pay, which skills they ask for, and how hard the role will be to fill.
+Every number in the brief is computed in Python from real job postings ([Adzuna](https://www.adzuna.co.uk)).
+The model clarifies the request, plans the search, reads skills off postings and writes the judgement parts.
+
+```
+$ python main.py "Engineer, Texas"
+  done: assess_request
+
+A few questions before I search:
+  Which kind of engineer: software, civil, mechanical, or electrical?
+  > Software engineer
+  Texas is a large state. Could you specify a city like Austin, Dallas, or Houston, or do you want to search all of Texas?
+  > Austin
+  done: clarify
+  done: assess_request
+  done: plan_search
+  done: fetch_postings
+  done: analyse_market
+  done: write_brief
+
+# Talent market brief: Software Engineer, Austin, Texas
+...
+| Pay | Employer-stated pay has a median of USD 169,000 a year, with the middle 50% between USD 138,800 and USD 197,000 (from 6 postings). | Low | 6 |
+```
+
+Sample outputs: [`samples/`](samples/) holds one clear request and one ambiguous one.
+
+## How it works
+
+```mermaid
+graph TD
+    START([start]) --> assess[assess_request<br/><i>LLM: spec + is it clear?</i>]
+    assess -. unclear .-> clarify[clarify<br/><i>interrupt: ask 1-3 questions</i>]
+    clarify -- "Command(resume=answers)" --> assess
+    assess -. clear .-> plan[plan_search<br/><i>LLM: titles, place, country</i>]
+    plan -. covered country .-> fetch[fetch_postings<br/><i>LLM picks search_jobs calls</i>]
+    plan -. no Adzuna data there .-> analyse
+    fetch -. "under 30 postings,<br/>at most 2 times" .-> broaden[broaden<br/><i>older ads, wider titles/area</i>]
+    broaden --> fetch
+    fetch -. "enough, or 3 rounds done" .-> analyse[analyse_market<br/><i>Python: demand, pay<br/>LLM: skills per posting</i>]
+    analyse --> brief[write_brief<br/><i>code: insights + numbers<br/>LLM: summary, outlook</i>]
+    brief --> END([end])
+```
+
+| Requirement | Where |
+|---|---|
+| StateGraph with typed state | `scout/state.py` (`ScoutState` TypedDict, append-only lists via reducers), `scout/graph.py` |
+| Pause and resume | `clarify` calls `interrupt()`; `main.py` resumes with `Command(resume=answers)` |
+| Checkpointer | `InMemorySaver`, one `thread_id` per run |
+| Conditional edges | `route_after_assess` (clear?), `route_after_plan` (covered country?), `route_after_fetch` (enough postings?) |
+| Tool bound to the model | `search_jobs` (`@tool`, `scout/tools.py`) via `bind_tools` in `fetch_postings` |
+| Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
+| Batching over 200 postings | `extract_skills` sends 200 postings per call and merges exactly (Python does the counting) |
+| Retry and fallback model | `scout/llm.py`: retry on per-minute rate limits, then fall back along `LLM_FALLBACK_MODELS` |
+
+**Who does what.** The model never produces a number. Python computes counts, the median and middle 50% of pay,
+the share of postings that disclose pay, and skill counts (each skill once per posting, spelling variants merged).
+The model writes the summary, job title and outlook from an evidence sheet, and a number guard replaces any text
+that cites a figure not in that sheet. Confidence tags come from fixed thresholds on the posting count behind each
+finding (`scout/config.py`).
+
+## Setup
+
+Python 3.12.
+
+```bash
+git clone https://github.com/kdt523/JobScout && cd JobScout
+python -m venv .venv
+.venv\Scripts\activate          # Windows; on macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env            # then fill it in
+```
+
+`.env` needs:
+- `LLM_MODEL` as `provider:model`. Gemini's free tier works, for example `google_genai:gemini-3.5-flash` with a
+  key from [Google AI Studio](https://aistudio.google.com) in `GOOGLE_API_KEY`. Claude works too:
+  `anthropic:claude-opus-5-5` with `ANTHROPIC_API_KEY`.
+- Optional `LLM_FALLBACK_MODELS`: comma-separated models tried when the main one fails or its daily quota is used up.
+- `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`, free from [developer.adzuna.com](https://developer.adzuna.com).
+
+## Run
+
+```bash
+python main.py "Data Analyst, Bangalore"
+python main.py "Engineer, Texas" --out samples/engineer-texas
+```
+
+If the request is ambiguous the agent asks up to 3 questions, then continues. Each run writes three files to
+`runs/<request>/` (or `--out`):
+
+| File | Contents |
+|---|---|
+| `brief.json` | The `MarketBrief` model: summary, insights (each with confidence and posting count), recommendations (title, salary band, top skills), outlook (Favourable / Competitive / Hard to fill + reason), run notes (questions asked, searches made, assumptions, notes) |
+| `brief.md` | The same brief as a readable report |
+| `postings.json` | Every posting the brief was built from, with links, so any figure can be traced back |
+
+Tests run offline with a fake model and a fake jobs API: `python -m pytest`.
+
+## Limitations
+
+- **One data source.** Adzuna covers 19 countries. Elsewhere (for example Japan) the agent says so and offers a
+  covered market; it never searches the wrong one.
+- **Snippets, not full ads.** Adzuna returns about 500 characters of each description, so skill counts understate
+  demand and are usually tagged Low confidence.
+- **Pay disclosure is low.** Adzuna's own salary estimates are excluded from pay figures, which leaves only
+  employer-stated pay (6 postings in each sample, about 12%). Below 5 stated salaries no band is recommended.
+- **No supply data.** Postings show demand only, so the outlook is inferred from demand, posting pace and employer
+  spread.
+- **No currency conversion.** Pay is reported in the postings' currency; a request for another currency is noted.
+- **Work mode is not filterable.** Adzuna cannot filter remote vs onsite, so a remote request gets all postings,
+  with a note.
+- **Free-tier speed.** On Gemini's free tier (5 requests a minute), a run can pause for up to a minute between
+  steps while the client waits out the rate limit.
+- **Relevance is by title.** A posting counts only if its title contains every word of one planned title variant.
+  This keeps out adjacent jobs, but can miss unusual titles for the same role; the run notes list the most common
+  titles that were left out.
+
+## Layout
+
+```
+main.py             CLI: run, answer questions, save outputs
+scout/graph.py      nodes and edges, all routing decisions
+scout/nodes.py      one function per node
+scout/state.py      the typed graph state
+scout/schemas.py    Pydantic models for model output and the brief
+scout/prompts.py    every prompt
+scout/llm.py        model setup, retry and fallback
+scout/tools.py      the search_jobs tool (Adzuna, cached on disk)
+scout/analysis.py   demand, pay and skill statistics (pure Python)
+scout/brief.py      insights, confidence, number guard, brief assembly
+scout/render.py     Markdown and file output
+```
+
+Job data: [The Adzuna API](https://www.adzuna.co.uk).

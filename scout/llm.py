@@ -4,6 +4,7 @@ Resilience: each model retries per-minute rate limits patiently; if a model stil
 used up, malformed output, outage), the call falls back to the next model in LLM_FALLBACK_MODELS.
 """
 
+import sys
 from collections.abc import Callable
 from functools import cache
 
@@ -40,7 +41,13 @@ def resilient(runnables: list[Runnable], rate_limit_errors: tuple[type[Exception
     """Retry each runnable on per-minute rate limits, then fall back along the list on any failure."""
 
     def per_minute(e: BaseException) -> bool:  # a daily quota will not reset in time: fall back instead
-        return isinstance(e, rate_limit_errors) and "PerDay" not in str(e)
+        if not isinstance(e, rate_limit_errors):
+            return False
+        daily = "PerDay" in str(e)
+        # Say so, so a wait never looks like a freeze.
+        print("  (model's daily quota is used up: switching to the fallback model)" if daily else
+              "  (model rate limit reached: waiting, then retrying)", file=sys.stderr, flush=True)
+        return not daily
 
     retried = [r.with_retry(retry_if_exception_type=per_minute, exponential_jitter_params=RETRY_WAIT,
                             stop_after_attempt=5) for r in runnables]

@@ -1,0 +1,58 @@
+# Talent Market Scout: design write-up
+
+## Architecture
+
+A LangGraph `StateGraph` over one typed state (`ScoutState`). Seven nodes, three decisions:
+
+`assess_request` → **clear?** → (`clarify` → back to assess) or `plan_search` → **covered country?** →
+`fetch_postings` → **enough postings?** → (`broaden` → fetch again, at most twice) or `analyse_market` → `write_brief`.
+
+The core design choice is **who produces what**. The model does what needs language judgement: reading an
+ambiguous request, choosing title variants and search calls, reading skills off each posting, and writing the
+summary and outlook. Python does everything numeric: posting counts, employers, recency, the pay median and middle
+50%, disclosure share, and skill counts (each skill once per posting, spelling variants merged by key and alias).
+Insights are sentences filled by code, so their numbers are exact and every one traces back to `postings.json`.
+The model's text passes a **number guard**: a figure that is not in the evidence sheet gets replaced. Confidence is
+a fixed rule on the posting count behind each finding, not the model's opinion.
+
+All model output is a Pydantic model via structured output, and the search is a `@tool` bound to the model, so the
+model's choices arrive as validated data. The code then enforces the budget: no repeated searches, at most 2 calls
+a round, stop once 30 relevant postings are in hand, and a title-relevance filter so broadening can't drift into
+adjacent jobs.
+
+## Human in the loop
+
+`clarify` calls `interrupt()` with 1-3 questions; the run resumes with `Command(resume=answers)`. The
+`InMemorySaver` checkpointer keeps the paused state by `thread_id`. The node has no side effects before
+`interrupt()`, because LangGraph re-runs it on resume. Answers go back through `assess_request` rather than
+straight on, so a vague answer can trigger one more, sharper question. After 2 rounds the agent proceeds on its
+best reading and records each guess under assumptions in the brief. It only asks about what blocks a search (which
+occupation, which place, or a country with no data); seniority, work mode and currency are never asked.
+
+## Failure modes and how they are handled
+
+| Failure | Handling |
+|---|---|
+| Ambiguous role or place | Questions, at most 2 rounds, then stated assumptions |
+| Location outside Adzuna's 19 countries | Asks whether a covered market helps; if not, skips the search and says why, instead of searching the wrong country |
+| Too few postings | Broaden twice (older ads, other titles, wider area), then continue and say so; the notes name the titles that were left out |
+| Jobs API error | Transient errors retried once; 4xx not retried; the failure is logged in the run notes and the run continues |
+| Model rate limit or daily quota | Back off on per-minute limits; fall back to the next model on a daily quota or bad output |
+| Model invents a number | The number guard replaces that sentence with code-written text and logs it |
+| Model fails on the brief or skills | Code-written brief text, or skills from the remaining batches; noted |
+| Thin evidence | Low confidence tags; no salary band below 5 employer-stated salaries |
+| Adzuna salary estimates | Excluded from pay; counted and reported separately |
+
+A rare-role test ("Marine Biologist, Perth") returned no matching ads in 6 searches. The brief said so plainly
+instead of filling the gap with marine consultants and zoologists, and that test led to listing every search and
+the near-miss titles in the run notes.
+
+## What's next
+
+1. **Better skill coverage.** Snippets are about 500 characters, so skills are undercounted. Fetching the full ad
+   text, or adding a second source, would let skill findings reach High confidence.
+2. **Plan approval and preferences.** A second `interrupt()` to approve the search plan before spending API calls,
+   and a LangGraph Store that remembers a client's usual currency and locations.
+3. **Parallel searches** with the Send API, and a persistent checkpointer (SQLite) so a paused run survives a restart.
+4. **Supply-side signal.** The outlook is inferred from demand only; candidate supply data would make it measured.
+5. **A small web UI** over the same graph, showing the questions inline and the brief as a page.

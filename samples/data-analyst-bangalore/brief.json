@@ -1,0 +1,79 @@
+{
+  "role": "Data Analyst",
+  "location": "Bangalore, India",
+  "generated_on": "2026-12-12",
+  "summary": "The market for Data Analysts in Bangalore, India shows steady demand with 49 relevant postings from 43 employers, including 15 postings in the last 7 days. Note that skill data has low confidence as it is drawn from only 24 postings, while employer-stated pay also has low confidence based on just 6 postings.",
+  "insights": [
+    {
+      "dimension": "demand",
+      "finding": "49 relevant postings from 43 employers were analysed; Adzuna lists 212 matching ads in total.",
+      "confidence": "Medium",
+      "postings": 49
+    },
+    {
+      "dimension": "demand",
+      "finding": "15 of 49 postings (31%) were posted in the last 7 days.",
+      "confidence": "Medium",
+      "postings": 49
+    },
+    {
+      "dimension": "demand",
+      "finding": "Top hiring employers: Eurofins GSC IT DC (3), Smiths Detection (2), Euromonitor (2); Eurofins GSC IT DC alone posted 6% of the ads.",
+      "confidence": "Medium",
+      "postings": 49
+    },
+    {
+      "dimension": "pay",
+      "finding": "Employer-stated pay has a median of INR 1,275,000 a year, with the middle 50% between INR 1,100,000 and INR 1,562,500 (from 6 postings).",
+      "confidence": "Low",
+      "postings": 6
+    },
+    {
+      "dimension": "pay",
+      "finding": "6 of 49 postings (12%) state a salary.",
+      "confidence": "Medium",
+      "postings": 49
+    },
+    {
+      "dimension": "skills",
+      "finding": "Most requested skills, by postings naming them out of 24 that list skills: data modeling (4), SQL (3), data governance (3), Power BI (2), data warehousing (2), data architecture (2).",
+      "confidence": "Low",
+      "postings": 24
+    }
+  ],
+  "recommendations": {
+    "job_title": "Data Analyst",
+    "salary_band": {
+      "currency": "INR",
+      "low": 1100000.0,
+      "high": 1562500.0,
+      "period": "annual",
+      "postings": 6,
+      "confidence": "Low"
+    },
+    "top_skills": [
+      "data modeling",
+      "SQL",
+      "data governance",
+      "Power BI",
+      "data warehousing"
+    ]
+  },
+  "outlook": {
+    "rating": "Competitive",
+    "reason": "49 relevant postings from 43 employers and steady recent posting activity indicate many employers chasing the same profile."
+  },
+  "run_notes": {
+    "questions": [],
+    "postings_analysed": 49,
+    "searches": [
+      "Data Analyst in Bangalore (in, last 30 days): 50 returned, 49 kept"
+    ],
+    "assumptions": [
+      "Pay figures use employer-stated salaries only; Adzuna's estimated salaries are excluded.",
+      "Skills come from the description snippets Adzuna provides (about 500 characters), so counts understate demand.",
+      "Postings show employer demand only; there is no data on candidate supply, so the outlook is inferred from demand."
+    ],
+    "notes": []
+  }
+}
