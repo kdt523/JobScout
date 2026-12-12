@@ -60,4 +60,5 @@ the near-miss titles in the run notes.
 3. **A persistent checkpointer** (SQLite or Postgres) so a paused run survives a restart, and parallel searches
    within a round using the same Send pattern as the skill batches.
 4. **Supply-side signal.** The outlook is inferred from demand only; candidate supply data would make it measured.
-5. **A small web UI** over the same graph, showing the questions inline and the brief as a page.
+5. **Evaluation set.** A fixed list of requests with expected questions and plans, run on each prompt change, to
+   catch regressions in clarification and planning quality.

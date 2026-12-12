@@ -47,8 +47,9 @@ def apply_saved(spec: RoleSpec, saved: dict) -> tuple[RoleSpec, list[str]]:
     return spec.model_copy(update=filled), notes
 
 
-def open_store(path: Path = STORE_PATH) -> SqliteStore:
+def open_store(path: Path | None = None) -> SqliteStore:
     """A Store on disk, so preferences survive between runs of the CLI."""
+    path = path or STORE_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)  # autocommit, as the store expects
     store = SqliteStore(conn)

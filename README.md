@@ -66,6 +66,7 @@ graph TD
 | Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
 | Batching over 200 postings, in parallel (Send API) | `route_after_fetch` returns one `Send("extract_skills", batch)` per 200 postings; the batches run in parallel, their results merge through a reducer, and `analyse_market` joins them (Python does all the counting) |
 | Long-term memory (Store) | `scout/memory.py`: a `SqliteStore` keeps each user's stated currency and work mode across runs; a later request that leaves them out uses the saved values, listed in the brief's assumptions |
+| Web UI handling the pauses | `streamlit_app.py`: the same graph; questions and plan approval become forms, steps show live, the brief renders with downloads |
 | Retry and fallback model | `scout/llm.py`: retry on per-minute rate limits, then fall back along `LLM_FALLBACK_MODELS` |
 
 ### The state, field by field
@@ -148,7 +149,18 @@ they are stored in `.cache/preferences.db`). Each run writes three files to
 | `brief.md` | The same brief as a readable report |
 | `postings.json` | Every posting the brief was built from, with links, so any figure can be traced back |
 
-Tests run offline with a fake model and a fake jobs API: `python -m pytest`.
+### Web UI
+
+```bash
+streamlit run streamlit_app.py
+```
+
+Type a request (or pick an example). The agent's steps appear as it works; its questions and the search plan
+appear as forms; the brief renders on the page with buttons to download `brief.json`, `brief.md` and
+`postings.json`. The sidebar sets the client name (whose preferences to use) and whether to review the plan.
+
+Tests run offline with a fake model and a fake jobs API, including the web UI through Streamlit's `AppTest`:
+`python -m pytest`.
 
 ## Limitations
 
@@ -173,6 +185,7 @@ Tests run offline with a fake model and a fake jobs API: `python -m pytest`.
 
 ```
 main.py             CLI: run, answer questions, save outputs
+streamlit_app.py    web UI over the same graph
 scout/graph.py      nodes and edges, all routing decisions
 scout/nodes.py      one function per node
 scout/state.py      the typed graph state
