@@ -7,7 +7,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
 from scout import schemas
-from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
+from scout.config import MAX_FETCH_ROUNDS
 from scout.nodes import (analyse_market, assess_request, broaden, clarify, fetch_postings, plan_search,
                          write_brief)
 from scout.state import ScoutState
@@ -30,7 +30,7 @@ def route_after_plan(state: ScoutState) -> Literal["fetch_postings", "analyse_ma
 
 def route_after_fetch(state: ScoutState) -> Literal["broaden", "analyse_market"]:
     """Decision 2: enough relevant postings? If not, broaden, at most twice; then go on with what we have."""
-    if len(state["postings"]) >= MIN_POSTINGS or state["fetch_rounds"] >= MAX_FETCH_ROUNDS:
+    if len(state["postings"]) >= state["plan"].target_postings or state["fetch_rounds"] >= MAX_FETCH_ROUNDS:
         return "analyse_market"
     return "broaden"
 

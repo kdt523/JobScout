@@ -7,12 +7,14 @@ import pytest
 from langgraph.types import Command
 
 from scout import llm, nodes
-from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
+from scout.config import MAX_FETCH_ROUNDS
 from scout.graph import build_graph
 from scout.schemas import Assessment, BriefDraft, PostingSkills, RoleSpec, SearchPlan, SkillExtraction
 from scout.state import initial_state
 
-PLAN = SearchPlan(titles=["Data Analyst"], where="Bangalore", country="in", max_days_old=30)
+MIN_POSTINGS = 30
+PLAN = SearchPlan(titles=["Data Analyst"], where="Bangalore", country="in", max_days_old=30,
+                  target_postings=MIN_POSTINGS)
 
 
 def posting(i: int, title="Data Analyst"):
@@ -193,7 +195,7 @@ def test_calls_per_round_are_capped(monkeypatch):
 def test_stops_calling_once_enough_postings(monkeypatch):
     _, search = fake_world(monkeypatch, [assessment(True)], calls_per_round=2)
     run("Data Analyst, Bangalore")
-    assert len(search.calls) == 1  # the first call already met MIN_POSTINGS; the second was skipped
+    assert len(search.calls) == 1  # the first call already met the target; the second was skipped
 
 
 def run_with(monkeypatch, batches):
@@ -305,3 +307,12 @@ def test_cli_runner_pauses_then_finishes(monkeypatch, capsys):
     assert cli_run(graph, initial_state("Engineer"), config) == ["Which engineer?"]
     assert cli_run(graph, Command(resume=["Software"]), config) is None
     assert graph.get_state(config).values["brief"] and "done: write_brief" in capsys.readouterr().out
+
+
+def test_plan_target_is_clamped_and_drives_the_stop(monkeypatch):
+    tiny = PLAN.model_copy(update={"target_postings": 5})  # below the 20 floor
+    _, search = fake_world(monkeypatch, [assessment(True)], plan=tiny,
+                           batches=[[posting(i) for i in range(20)]])
+    _, _, result = run("Data Analyst, Bangalore")
+    assert result["plan"].target_postings == 20
+    assert result["fetch_rounds"] == 1 and len(search.calls) == 1  # 20 met the clamped target: no broadening

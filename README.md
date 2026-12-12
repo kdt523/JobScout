@@ -35,10 +35,10 @@ graph TD
     START([start]) --> assess[assess_request<br/><i>LLM: spec + is it clear?</i>]
     assess -. unclear .-> clarify[clarify<br/><i>interrupt: ask 1-3 questions</i>]
     clarify -- "Command(resume=answers)" --> assess
-    assess -. clear .-> plan[plan_search<br/><i>LLM: titles, place, country</i>]
+    assess -. clear .-> plan[plan_search<br/><i>LLM: titles, place, country,<br/>date range, target count</i>]
     plan -. covered country .-> fetch[fetch_postings<br/><i>LLM picks search_jobs calls</i>]
     plan -. no Adzuna data there .-> analyse
-    fetch -. "under 30 postings,<br/>at most 2 times" .-> broaden[broaden<br/><i>older ads, wider titles/area</i>]
+    fetch -. "below the target,<br/>at most 2 times" .-> broaden[broaden<br/><i>older ads, wider titles/area</i>]
     broaden --> fetch
     fetch -. "enough, or 3 rounds done" .-> analyse[analyse_market<br/><i>Python: demand, pay<br/>LLM: skills per posting</i>]
     analyse --> brief[write_brief<br/><i>code: insights + numbers<br/>LLM: summary, outlook</i>]
@@ -55,6 +55,38 @@ graph TD
 | Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
 | Batching over 200 postings | `extract_skills` sends 200 postings per call and merges exactly (Python does the counting) |
 | Retry and fallback model | `scout/llm.py`: retry on per-minute rate limits, then fall back along `LLM_FALLBACK_MODELS` |
+
+### The state, field by field
+
+`ScoutState` (`scout/state.py`) is the one record every node reads and writes. List fields marked *append* use a
+reducer, so each node adds to them instead of overwriting.
+
+| Field | Written by | Meaning |
+|---|---|---|
+| `request` | start | The hiring request as typed |
+| `spec` | assess_request | Normalised role, location and optional seniority, work mode, currency (`RoleSpec`) |
+| `is_clear` | assess_request | Whether the spec is specific enough to search; drives decision 1 |
+| `questions` | assess_request, clarify | Questions waiting for the user; cleared once answered |
+| `clarifications` *append* | clarify | Every question and answer so far; shown in the brief's run notes |
+| `clarify_rounds` | clarify | Pauses so far; capped at 2, then the agent proceeds on stated assumptions |
+| `assumptions` | assess_request | Guesses made to fill gaps; shown in the brief |
+| `plan` | plan_search, broaden | Title variants, location, country (null if not covered), date range, target count (`SearchPlan`) |
+| `postings` *append* | fetch_postings | Relevant, de-duplicated postings: the evidence behind every number |
+| `searches` *append* | fetch_postings | Every search call: arguments, returned, kept, titles left out, errors |
+| `fetch_rounds` | fetch_postings | Search rounds so far; with the posting count, drives decision 3 |
+| `notes` *append* | several | Broadenings, API errors, shortfalls, caveats; shown in the brief |
+| `analysis` | analyse_market | Demand, pay and skill statistics, computed in Python |
+| `brief` | write_brief | The final `MarketBrief` |
+
+### Confidence thresholds
+
+Each insight's confidence is a rule on how many postings stand behind it (`scout/config.py`):
+
+| Finding | High | Medium | Low | Why |
+|---|---|---|---|---|
+| Demand (counts, recency, employers) | 50+ | 20-49 | under 20 | A market-wide share needs a broad sample; under 20, one employer's batch of ads can swing it |
+| Pay (median, middle 50%) | 30+ | 10-29 | under 10 | A median settles from about 30 values; under 10 a single outlier moves it. No band at all under 5 |
+| Skills | 15+ | 5-14 | under 5 | A skill named in 15+ postings is a clear pattern; in under 5 it is anecdote |
 
 **Who does what.** The model never produces a number. Python computes counts, the median and middle 50% of pay,
 the share of postings that disclose pay, and skill counts (each skill once per posting, spelling variants merged).

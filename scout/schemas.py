@@ -49,6 +49,7 @@ class SearchPlan(BaseModel):
     country: AdzunaCountry | None = Field(
         description="Two-letter Adzuna country code for the location; null if its country is not in the list.")
     max_days_old: int = Field(description="Only postings newer than this many days (7-60).")
+    target_postings: int = Field(description="Relevant postings to collect for a solid sample (20-50).")
 
 
 # --- The market brief ---

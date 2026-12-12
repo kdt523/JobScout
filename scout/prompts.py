@@ -29,7 +29,8 @@ PLAN_SYSTEM = f"""You plan a job-postings search for a market analysis.
 - where: the location as a jobs site would accept it.
 - country: the two-letter code of the country the location is in, or null if that country is not one of: {COVERED}.
 - For a remote role with no city, set where to the country name.
-- max_days_old: 30 by default; up to 60 for niche roles or small places where postings are rare."""
+- max_days_old: 30 by default; up to 60 for niche roles or small places where postings are rare.
+- target_postings: 30 by default; 20 for niche roles or small places, where more will not exist."""
 
 
 FETCH_SYSTEM = """You gather job postings for a market analysis by calling search_jobs.

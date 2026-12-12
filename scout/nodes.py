@@ -7,8 +7,8 @@ from langgraph.types import interrupt
 
 from scout import brief, llm, prompts
 from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, is_relevant, merge_new
-from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, MIN_POSTINGS,
-                          SKILL_BATCH_SIZE)
+from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, SKILL_BATCH_SIZE,
+                          TARGET_POSTINGS)
 from scout.schemas import Assessment, BriefDraft, SearchPlan, SkillExtraction
 from scout.state import Analysis, ScoutState, SearchLog
 from scout.tools import Posting, search_jobs
@@ -56,6 +56,7 @@ def plan_search(state: ScoutState) -> dict:
     plan = llm.structured(SearchPlan, prompts.PLAN_SYSTEM, prompts.plan_user(state["spec"].model_dump_json()))
     plan.titles = plan.titles[:4] or [state["spec"].role]
     plan.max_days_old = min(max(plan.max_days_old, 7), 60)
+    plan.target_postings = min(max(plan.target_postings, TARGET_POSTINGS[0]), TARGET_POSTINGS[1])
     notes = [] if plan.country else [f"Adzuna has no job data for {state['spec'].location}, so no search was made."]
     return {"plan": plan, "notes": notes}
 
@@ -66,7 +67,7 @@ def fetch_postings(state: ScoutState) -> dict:
     calls = llm.tool_calls(
         [search_jobs],
         prompts.FETCH_SYSTEM.format(max_calls=MAX_CALLS_PER_ROUND),
-        prompts.fetch_user(plan.model_dump_json(), state["searches"], len(state["postings"]), MIN_POSTINGS, round_),
+        prompts.fetch_user(plan.model_dump_json(), state["searches"], len(state["postings"]), plan.target_postings, round_),
     )
     done = [s["args"] for s in state["searches"]]
     args_list = [c["args"] for c in calls if c["name"] == "search_jobs" and c["args"] not in done]
@@ -76,7 +77,7 @@ def fetch_postings(state: ScoutState) -> dict:
 
     found, searches, notes = [], [], []
     for args in args_list[:MAX_CALLS_PER_ROUND]:
-        if len(state["postings"]) + len(found) >= MIN_POSTINGS:
+        if len(state["postings"]) + len(found) >= plan.target_postings:
             break  # enough already: do not spend another API call
         log = SearchLog(args=args, returned=0, added=0, off_role={}, total=None, from_cache=False, error=None)
         try:
@@ -92,7 +93,7 @@ def fetch_postings(state: ScoutState) -> dict:
         searches.append(log)
 
     have = len(state["postings"]) + len(found)
-    if have < MIN_POSTINGS and round_ >= MAX_FETCH_ROUNDS:
+    if have < plan.target_postings and round_ >= MAX_FETCH_ROUNDS:
         notes.append(f"{have} relevant postings found after {MAX_FETCH_ROUNDS - 1} broadenings"
                      + ("; findings are based on this smaller sample." if have else "."))
     return {"postings": found, "searches": searches, "fetch_rounds": round_, "notes": notes}
@@ -112,7 +113,7 @@ def analyse_market(state: ScoutState) -> dict:
     if pay["hourly_converted"]:
         notes.append(f"{pay['hourly_converted']} hourly pay figures were annualised at {HOURS_PER_YEAR} hours a year.")
     near = Counter({i: t for s in state["searches"] for i, t in s["off_role"].items()}.values())  # one per ad
-    if len(postings) < MIN_POSTINGS and near:  # thin results: show what the market posts instead
+    if len(postings) < plan.target_postings and near:  # thin results: show what the market posts instead
         titles = ", ".join(f"{t} ({n})" for t, n in near.most_common(5))
         notes.append(f"The searches also returned {sum(near.values())} ads under other titles, left out as "
                      f"different roles. Most common: {titles}.")
@@ -169,4 +170,4 @@ def broaden(state: ScoutState) -> dict:
     """Too few postings: allow older ads. The next fetch round also widens titles and area."""
     plan = state["plan"].model_copy(update={"max_days_old": 60})
     return {"plan": plan, "notes": [f"Round {state['fetch_rounds']}: {len(state['postings'])} relevant postings "
-                                    f"so far (wanted {MIN_POSTINGS}); broadened the search."]}
+                                    f"so far (wanted {state['plan'].target_postings}); broadened the search."]}

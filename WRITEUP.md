@@ -17,7 +17,7 @@ a fixed rule on the posting count behind each finding, not the model's opinion.
 
 All model output is a Pydantic model via structured output, and the search is a `@tool` bound to the model, so the
 model's choices arrive as validated data. The code then enforces the budget: no repeated searches, at most 2 calls
-a round, stop once 30 relevant postings are in hand, and a title-relevance filter so broadening can't drift into
+a round, stop once the plan's target (20-50, clamped) is met, and a title-relevance filter so broadening can't drift into
 adjacent jobs.
 
 ## Human in the loop

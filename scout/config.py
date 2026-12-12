@@ -29,7 +29,7 @@ MAX_QUESTIONS = 3        # per pause, as the brief requires
 
 # Fetching. The Adzuna key is limited, so every call is budgeted.
 RESULTS_PER_PAGE = 50    # postings per API call
-MIN_POSTINGS = 30        # fewer relevant postings than this triggers a broader search
+TARGET_POSTINGS = (20, 50)  # bounds on the plan's target sample; fewer relevant postings triggers a broader search
 MAX_FETCH_ROUNDS = 3     # first search + at most 2 broadenings, as the brief requires
 MAX_CALLS_PER_ROUND = 2  # live API calls the model may make per round
 
