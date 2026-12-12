@@ -9,7 +9,7 @@ from langgraph.types import Command
 from scout import llm, nodes
 from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
 from scout.graph import build_graph
-from scout.schemas import Assessment, PostingSkills, RoleSpec, SearchPlan, SkillExtraction
+from scout.schemas import Assessment, BriefDraft, PostingSkills, RoleSpec, SearchPlan, SkillExtraction
 from scout.state import initial_state
 
 PLAN = SearchPlan(titles=["Data Analyst"], where="Bangalore", country="in", max_days_old=30)
@@ -35,7 +35,11 @@ class FakeSearch:
         return {"postings": batch, "total": len(batch), "from_cache": False}
 
 
-def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills_fail=False):
+DRAFT = BriefDraft(summary="A steady market.", job_title="Data Analyst", outlook="Competitive",
+                   outlook_reason="Many employers are hiring.")
+
+
+def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills_fail=False, draft=DRAFT):
     """Script the model and the jobs API. Returns (prompts the model saw, the fake search tool)."""
     seen = []
     round_no = iter(range(1, 100))
@@ -50,6 +54,10 @@ def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills
             numbers = [int(n) for n in re.findall(r"^\[(\d+)\]", user, re.M)]
             return SkillExtraction(postings=[PostingSkills(i=i, skills=["SQL"] + ["Python"] * (i % 2 == 0))
                                              for i in numbers])
+        if schema is BriefDraft:
+            if isinstance(draft, Exception):
+                raise draft
+            return draft
         return PLAN
 
     def tool_calls(tools, system, user):
@@ -210,3 +218,42 @@ def test_no_postings_still_produces_an_analysis(monkeypatch):
     _, _, result = run("Data Analyst, Bangalore")
     a = result["analysis"]
     assert a["demand"]["postings"] == 0 and a["pay"]["median"] is None and a["skills"] == []
+
+
+# --- The brief ---
+
+def test_brief_is_assembled_with_code_numbers_and_model_judgment(monkeypatch):
+    fake_world(monkeypatch, [assessment(True)])
+    _, _, result = run("Data Analyst, Bangalore")
+    b = result["brief"]
+    assert b.summary == "A steady market." and b.outlook.rating == "Competitive"
+    assert b.recommendations.job_title == "Data Analyst" and b.recommendations.top_skills[0] == "SQL"
+    assert b.recommendations.salary_band is None  # no posting states pay
+    assert {i.dimension for i in b.insights} == {"demand", "pay", "skills"}
+    assert b.run_notes.postings_analysed == MIN_POSTINGS and b.run_notes.questions == []
+
+
+def test_untraceable_numbers_in_model_text_are_replaced(monkeypatch):
+    invented = DRAFT.model_copy(update={"summary": "Salaries average 9,999,999 here.",
+                                        "outlook_reason": "Demand rose 73% this year."})
+    fake_world(monkeypatch, [assessment(True)], draft=invented)
+    _, _, result = run("Data Analyst, Bangalore")
+    b = result["brief"]
+    assert "9,999,999" not in b.summary and "73%" not in b.outlook.reason
+    assert sum("figures not found in the data" in n for n in b.run_notes.notes) == 2
+
+
+def test_brief_survives_model_failure(monkeypatch):
+    fake_world(monkeypatch, [assessment(True)], draft=ValueError("malformed output"))
+    _, _, result = run("Data Analyst, Bangalore")
+    b = result["brief"]
+    assert b.insights and b.recommendations.job_title == "Software Engineer"  # falls back to the spec's role
+    assert any("Brief text generation failed" in n for n in b.run_notes.notes)
+
+
+def test_brief_with_no_postings_says_so(monkeypatch):
+    fake_world(monkeypatch, [assessment(True)], batches=[[], [], []])
+    _, _, result = run("Data Analyst, Bangalore")
+    b = result["brief"]
+    assert b.insights == [] and "No relevant postings" in b.summary
+    assert b.outlook.rating == "Hard to fill"

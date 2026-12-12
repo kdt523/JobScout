@@ -48,3 +48,69 @@ class SearchPlan(BaseModel):
     where: str = Field(description="Location string for the jobs API, e.g. 'Bangalore' or 'Austin, Texas'.")
     country: AdzunaCountry = Field(description="Two-letter Adzuna country code for the location.")
     max_days_old: int = Field(description="Only postings newer than this many days (7-60).")
+
+
+# --- The market brief ---
+
+Confidence = Literal["High", "Medium", "Low"]
+OutlookRating = Literal["Favourable", "Competitive", "Hard to fill"]
+
+
+class BriefDraft(BaseModel):
+    """The judgment parts of the brief, written by the model from the evidence."""
+
+    summary: str = Field(description="2-3 sentences on the market for this role and location.")
+    job_title: str = Field(description="The job title to advertise under.")
+    outlook: OutlookRating
+    outlook_reason: str = Field(description="One line citing the evidence behind the outlook.")
+
+
+class Insight(BaseModel):
+    dimension: Literal["demand", "pay", "skills"]
+    finding: str
+    confidence: Confidence
+    postings: int = Field(description="Number of postings behind this finding.")
+
+
+class SalaryBand(BaseModel):
+    currency: str
+    low: float          # 25th percentile of employer-stated pay
+    high: float         # 75th percentile
+    period: str
+    postings: int       # postings the band is based on
+    confidence: Confidence
+
+
+class Recommendations(BaseModel):
+    job_title: str
+    salary_band: SalaryBand | None   # None when too few postings state pay
+    top_skills: list[str]
+
+
+class HiringOutlook(BaseModel):
+    rating: OutlookRating
+    reason: str
+
+
+class QA(BaseModel):
+    question: str
+    answer: str
+
+
+class RunNotes(BaseModel):
+    questions: list[QA]
+    postings_analysed: int
+    searches: int               # search calls made, cached or live
+    assumptions: list[str]
+    notes: list[str]
+
+
+class MarketBrief(BaseModel):
+    role: str
+    location: str
+    generated_on: str           # ISO date
+    summary: str
+    insights: list[Insight]
+    recommendations: Recommendations
+    outlook: HiringOutlook
+    run_notes: RunNotes

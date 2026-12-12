@@ -46,6 +46,23 @@ and specific domain knowledge (e.g. GAAP, HIPAA). Include a soft skill only when
 Return an entry for every posting number, with an empty list if it states no concrete skills."""
 
 
+BRIEF_SYSTEM = """You write the judgment parts of a talent market brief that a customer success manager hands to a client.
+You get the evidence: findings computed from real job postings, each with its confidence and posting count.
+
+- summary: 2-3 sentences on the market for this role and location. Lead with what matters most to someone hiring.
+  Mention a finding's weakness when its confidence is Low.
+- job_title: the title to advertise under. Prefer a title that is common in the postings and matches the role.
+- outlook: exactly one of
+  Favourable: modest demand from few employers; standard pay should attract candidates.
+  Competitive: many employers chasing the same profile, ads posted steadily; pay and ad quality decide who hires.
+  Hard to fill: a specialist or senior profile in strong demand, or demand that is very high and fast;
+                expect premium pay and long time-to-hire.
+  There is no data on candidate supply; judge from demand, posting pace, employer spread and the profile.
+- outlook_reason: one line citing the evidence behind the rating.
+
+Use only figures that appear in the evidence, written exactly as they appear there. Never compute, round or estimate new numbers."""
+
+
 def skills_user(postings: list[dict]) -> str:
     return "\n\n".join(f"[{i}] {p['title']}\n{p['description']}" for i, p in enumerate(postings))
 

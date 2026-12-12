@@ -4,7 +4,7 @@ import operator
 from typing import Annotated, TypedDict
 
 from scout.analysis import Demand, Pay, Skill
-from scout.schemas import RoleSpec, SearchPlan
+from scout.schemas import MarketBrief, RoleSpec, SearchPlan
 from scout.tools import Posting
 
 
@@ -43,11 +43,12 @@ class ScoutState(TypedDict):
     fetch_rounds: int              # search rounds done (first search + broadenings)
     notes: Annotated[list[str], operator.add]  # run notes: broadenings, API errors, shortfalls
     analysis: Analysis | None      # demand, pay and skills, all computed from the postings
+    brief: MarketBrief | None      # the final structured brief
 
 
 def initial_state(request: str) -> ScoutState:
     return ScoutState(
         request=request.strip(), spec=None, is_clear=False, questions=[],
         clarifications=[], clarify_rounds=0, assumptions=[], plan=None,
-        postings=[], searches=[], fetch_rounds=0, notes=[], analysis=None,
+        postings=[], searches=[], fetch_rounds=0, notes=[], analysis=None, brief=None,
     )

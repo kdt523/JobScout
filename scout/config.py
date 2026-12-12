@@ -36,6 +36,14 @@ MAX_CALLS_PER_ROUND = 2  # live API calls the model may make per round
 # Analysis
 SKILL_BATCH_SIZE = 200   # postings per skill-extraction call; more than this are split into batches
 
+# Confidence tags: (High at or above, Medium at or above) postings behind a finding; below is Low.
+# Market-wide counts need a broad sample to generalise. A median is fairly stable from about 30
+# stated salaries and too noisy below 10. A skill named by 15+ postings is a clear pattern; under 5 is anecdote.
+CONFIDENCE_DEMAND = (50, 20)
+CONFIDENCE_PAY = (30, 10)
+CONFIDENCE_SKILLS = (15, 5)
+MIN_PAY_FOR_BAND = 5     # fewer stated salaries than this: no salary band is recommended
+
 
 def adzuna_credentials() -> tuple[str, str]:
     return _require("ADZUNA_APP_ID"), _require("ADZUNA_APP_KEY")

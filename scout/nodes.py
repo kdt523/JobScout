@@ -4,11 +4,11 @@ from datetime import date
 
 from langgraph.types import interrupt
 
-from scout import llm, prompts
+from scout import brief, llm, prompts
 from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, merge_new
 from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, MIN_POSTINGS,
                           SKILL_BATCH_SIZE)
-from scout.schemas import Assessment, SearchPlan, SkillExtraction
+from scout.schemas import Assessment, BriefDraft, SearchPlan, SkillExtraction
 from scout.state import Analysis, ScoutState, SearchLog
 from scout.tools import Posting, search_jobs
 
@@ -114,6 +114,22 @@ def analyse_market(state: ScoutState) -> dict:
         skills_extracted=sum(1 for s in skills if s),
     )
     return {"analysis": analysis, "notes": notes}
+
+
+def write_brief(state: ScoutState) -> dict:
+    """Assemble the brief: insights from code, summary and outlook from the model, checked against the evidence."""
+    insights = brief.build_insights(state)
+    evidence = brief.evidence_text(state, insights)
+    notes = []
+    if not state["postings"]:
+        draft = brief.fallback_draft(state)  # nothing to judge: say so plainly
+    else:
+        try:
+            draft = llm.structured(BriefDraft, prompts.BRIEF_SYSTEM, evidence)
+        except Exception as e:
+            draft = brief.fallback_draft(state)
+            notes.append(f"Brief text generation failed ({type(e).__name__}); code-written text is used.")
+    return {"brief": brief.assemble(state, insights, draft, evidence, notes)}
 
 
 def extract_skills(postings: list[Posting]) -> tuple[list[list[str]], list[str]]:

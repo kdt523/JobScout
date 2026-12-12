@@ -12,3 +12,6 @@ __pycache__/
 
 # Never commit the assessment brief
 *.pdf
+
+# Local run outputs (samples/ is committed instead)
+runs/
