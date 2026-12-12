@@ -30,7 +30,8 @@ PLAN_SYSTEM = f"""You plan a job-postings search for a market analysis.
 - country: the two-letter code of the country the location is in, or null if that country is not one of: {COVERED}.
 - For a remote role with no city, set where to the country name.
 - max_days_old: 30 by default; up to 60 for niche roles or small places where postings are rare.
-- target_postings: 30 by default; 20 for niche roles or small places, where more will not exist."""
+- target_postings: 30 by default; 20 for niche roles or small places, where more will not exist.
+If the user asked for changes to an earlier plan, apply them and keep everything else."""
 
 
 FETCH_SYSTEM = """You gather job postings for a market analysis by calling search_jobs.
@@ -95,5 +96,8 @@ def assess_user(request: str, clarifications: list[dict], can_ask: bool) -> str:
     return f"Hiring request: {request}\n\nClarifications so far:\n{qa}\n\n{rule}"
 
 
-def plan_user(spec_json: str) -> str:
-    return f"Role spec:\n{spec_json}"
+def plan_user(spec_json: str, previous_json: str | None, feedback: list[str]) -> str:
+    if not feedback:
+        return f"Role spec:\n{spec_json}"
+    changes = "\n".join(f"- {f}" for f in feedback)
+    return f"Role spec:\n{spec_json}\n\nEarlier plan:\n{previous_json}\n\nThe user asked for these changes:\n{changes}"

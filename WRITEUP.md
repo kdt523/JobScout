@@ -2,10 +2,10 @@
 
 ## Architecture
 
-A LangGraph `StateGraph` over one typed state (`ScoutState`). Seven nodes, three decisions:
+A LangGraph `StateGraph` over one typed state (`ScoutState`). Eight nodes, four decisions:
 
 `assess_request` → **clear?** → (`clarify` → back to assess) or `plan_search` → **covered country?** →
-`fetch_postings` → **enough postings?** → (`broaden` → fetch again, at most twice) or `analyse_market` → `write_brief`.
+`review_plan` → **approved?** (or back to `plan_search` with the changes) → `fetch_postings` → **enough postings?** → (`broaden` → fetch again, at most twice) or `analyse_market` → `write_brief`.
 
 The core design choice is **who produces what**. The model does what needs language judgement: reading an
 ambiguous request, choosing title variants and search calls, reading skills off each posting, and writing the
@@ -28,6 +28,10 @@ adjacent jobs.
 straight on, so a vague answer can trigger one more, sharper question. After 2 rounds the agent proceeds on its
 best reading and records each guess under assumptions in the brief. It only asks about what blocks a search (which
 occupation, which place, or a country with no data); seniority, work mode and currency are never asked.
+
+A second pause, `review_plan`, shows the search plan (titles, place, date range, target count) before any API call
+is spent. Enter approves it; anything else is treated as a change request and sent back to `plan_search`, which
+revises the plan and shows it again. After 2 changes the revised plan is used and the run notes say so.
 
 ## Failure modes and how they are handled
 

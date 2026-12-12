@@ -26,6 +26,7 @@ def llm_fallbacks() -> list[str]:
 
 MAX_CLARIFY_ROUNDS = 2   # pauses for questions before proceeding on stated assumptions
 MAX_QUESTIONS = 3        # per pause, as the brief requires
+MAX_PLAN_EDITS = 2       # times the user may send the search plan back for changes
 
 # Fetching. The Adzuna key is limited, so every call is budgeted.
 RESULTS_PER_PAGE = 50    # postings per API call

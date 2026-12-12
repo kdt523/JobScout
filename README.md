@@ -17,6 +17,11 @@ A few questions before I search:
   done: clarify
   done: assess_request
   done: plan_search
+
+Search plan: Software Engineer / Software Developer in Austin, Texas (us), last 30 days, aiming for 30 relevant postings.
+  Press Enter to approve, or say what to change
+  >
+  done: review_plan
   done: fetch_postings
   done: analyse_market
   done: write_brief
@@ -36,7 +41,9 @@ graph TD
     assess -. unclear .-> clarify[clarify<br/><i>interrupt: ask 1-3 questions</i>]
     clarify -- "Command(resume=answers)" --> assess
     assess -. clear .-> plan[plan_search<br/><i>LLM: titles, place, country,<br/>date range, target count</i>]
-    plan -. covered country .-> fetch[fetch_postings<br/><i>LLM picks search_jobs calls</i>]
+    plan -. covered country .-> review[review_plan<br/><i>interrupt: approve or change the plan</i>]
+    review -- "changes: re-plan" --> plan
+    review -. approved .-> fetch[fetch_postings<br/><i>LLM picks search_jobs calls</i>]
     plan -. no Adzuna data there .-> analyse
     fetch -. "below the target,<br/>at most 2 times" .-> broaden[broaden<br/><i>older ads, wider titles/area</i>]
     broaden --> fetch
@@ -49,8 +56,9 @@ graph TD
 |---|---|
 | StateGraph with typed state | `scout/state.py` (`ScoutState` TypedDict, append-only lists via reducers), `scout/graph.py` |
 | Pause and resume | `clarify` calls `interrupt()`; `main.py` resumes with `Command(resume=answers)` |
+| Second pause: approve or edit the plan | `review_plan` shows the plan before any API call; changes go back to `plan_search` (at most 2) |
 | Checkpointer | `InMemorySaver`, one `thread_id` per run |
-| Conditional edges | `route_after_assess` (clear?), `route_after_plan` (covered country?), `route_after_fetch` (enough postings?) |
+| Conditional edges | `route_after_assess` (clear?), `route_after_plan` (covered country? reviewed?), `route_after_review` (approved?), `route_after_fetch` (enough postings?) |
 | Tool bound to the model | `search_jobs` (`@tool`, `scout/tools.py`) via `bind_tools` in `fetch_postings` |
 | Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
 | Batching over 200 postings | `extract_skills` sends 200 postings per call and merges exactly (Python does the counting) |
@@ -71,6 +79,9 @@ reducer, so each node adds to them instead of overwriting.
 | `clarify_rounds` | clarify | Pauses so far; capped at 2, then the agent proceeds on stated assumptions |
 | `assumptions` | assess_request | Guesses made to fill gaps; shown in the brief |
 | `plan` | plan_search, broaden | Title variants, location, country (null if not covered), date range, target count (`SearchPlan`) |
+| `review_plan` | start | Whether to pause for plan approval (on in the CLI, `--no-review` turns it off) |
+| `plan_feedback` *append* | review_plan | Changes the user asked for; sent to the planner, at most 2 |
+| `plan_approved` | review_plan | The user approved the plan; drives the review decision |
 | `postings` *append* | fetch_postings | Relevant, de-duplicated postings: the evidence behind every number |
 | `searches` *append* | fetch_postings | Every search call: arguments, returned, kept, titles left out, errors |
 | `fetch_rounds` | fetch_postings | Search rounds so far; with the posting count, drives decision 3 |
@@ -120,7 +131,8 @@ python main.py "Data Analyst, Bangalore"
 python main.py "Engineer, Texas" --out samples/engineer-texas
 ```
 
-If the request is ambiguous the agent asks up to 3 questions, then continues. Each run writes three files to
+If the request is ambiguous the agent asks up to 3 questions. Before searching it shows the plan: press Enter to
+approve, or type a change such as "also search BI Analyst, last 60 days" (`--no-review` skips this). Each run writes three files to
 `runs/<request>/` (or `--out`):
 
 | File | Contents |

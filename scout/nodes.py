@@ -7,7 +7,8 @@ from langgraph.types import interrupt
 
 from scout import brief, llm, prompts
 from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, is_relevant, merge_new
-from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, SKILL_BATCH_SIZE,
+from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_PLAN_EDITS,
+                          MAX_QUESTIONS, SKILL_BATCH_SIZE,
                           TARGET_POSTINGS)
 from scout.schemas import Assessment, BriefDraft, SearchPlan, SkillExtraction
 from scout.state import Analysis, ScoutState, SearchLog
@@ -53,12 +54,32 @@ def clarify(state: ScoutState) -> dict:
 
 def plan_search(state: ScoutState) -> dict:
     """Turn the spec into concrete jobs-API search parameters."""
-    plan = llm.structured(SearchPlan, prompts.PLAN_SYSTEM, prompts.plan_user(state["spec"].model_dump_json()))
+    previous = state["plan"].model_dump_json() if state["plan"] else None
+    plan = llm.structured(SearchPlan, prompts.PLAN_SYSTEM,
+                          prompts.plan_user(state["spec"].model_dump_json(), previous, state["plan_feedback"]))
     plan.titles = plan.titles[:4] or [state["spec"].role]
     plan.max_days_old = min(max(plan.max_days_old, 7), 60)
     plan.target_postings = min(max(plan.target_postings, TARGET_POSTINGS[0]), TARGET_POSTINGS[1])
     notes = [] if plan.country else [f"Adzuna has no job data for {state['spec'].location}, so no search was made."]
     return {"plan": plan, "notes": notes}
+
+
+APPROVE = {"", "y", "yes", "ok", "okay", "approve", "approved", "go", "looks good"}
+
+
+def review_plan(state: ScoutState) -> dict:
+    """Pause so the user can approve the search plan, or say what to change, before any API call.
+
+    Like clarify, nothing with a side effect runs before interrupt(): the node re-runs on resume.
+    """
+    reply = interrupt({"plan": state["plan"].model_dump()})
+    text = "" if reply is True else str(reply or "").strip()
+    if text.lower().rstrip(".!") in APPROVE:
+        return {"plan_approved": True, "notes": ["The user approved the search plan."]}
+    last = len(state["plan_feedback"]) + 1 >= MAX_PLAN_EDITS  # the re-plan is then used without another review
+    note = f"The user changed the search plan: {text}" + ("; the revised plan was used without another review"
+                                                           if last else "")
+    return {"plan_feedback": [text], "notes": [note]}
 
 
 def fetch_postings(state: ScoutState) -> dict:

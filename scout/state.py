@@ -38,7 +38,10 @@ class ScoutState(TypedDict):
     clarifications: Annotated[list[Clarification], operator.add]  # every Q&A so far, appended
     clarify_rounds: int            # how many times we have paused to ask
     assumptions: list[str]         # guesses made to fill gaps; shown in the brief's run notes
-    plan: SearchPlan | None        # titles, location, country and date range for the jobs API
+    plan: SearchPlan | None        # titles, location, country, date range and target count for the jobs API
+    review_plan: bool              # pause for the user to approve or change the plan before searching
+    plan_feedback: Annotated[list[str], operator.add]  # changes the user asked for, appended
+    plan_approved: bool            # the user approved the plan (or the edit limit was reached)
     postings: Annotated[list[Posting], operator.add]  # relevant, de-duplicated postings, appended per round
     searches: Annotated[list[SearchLog], operator.add]  # every search call made, for run notes and debugging
     fetch_rounds: int              # search rounds done (first search + broadenings)
@@ -47,9 +50,10 @@ class ScoutState(TypedDict):
     brief: MarketBrief | None      # the final structured brief
 
 
-def initial_state(request: str) -> ScoutState:
+def initial_state(request: str, review_plan: bool = False) -> ScoutState:
     return ScoutState(
         request=request.strip(), spec=None, is_clear=False, questions=[],
         clarifications=[], clarify_rounds=0, assumptions=[], plan=None,
+        review_plan=review_plan, plan_feedback=[], plan_approved=not review_plan,
         postings=[], searches=[], fetch_rounds=0, notes=[], analysis=None, brief=None,
     )

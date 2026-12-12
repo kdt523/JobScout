@@ -304,7 +304,7 @@ def test_cli_runner_pauses_then_finishes(monkeypatch, capsys):
     from main import run as cli_run
     fake_world(monkeypatch, [assessment(False, ["Which engineer?"]), assessment(True)])
     graph, config = build_graph(), {"configurable": {"thread_id": str(uuid.uuid4())}}
-    assert cli_run(graph, initial_state("Engineer"), config) == ["Which engineer?"]
+    assert cli_run(graph, initial_state("Engineer"), config) == {"questions": ["Which engineer?"]}
     assert cli_run(graph, Command(resume=["Software"]), config) is None
     assert graph.get_state(config).values["brief"] and "done: write_brief" in capsys.readouterr().out
 
@@ -316,3 +316,39 @@ def test_plan_target_is_clamped_and_drives_the_stop(monkeypatch):
     _, _, result = run("Data Analyst, Bangalore")
     assert result["plan"].target_postings == 20
     assert result["fetch_rounds"] == 1 and len(search.calls) == 1  # 20 met the clamped target: no broadening
+
+
+# --- Plan approval ---
+
+def run_reviewed(request):
+    graph, config = build_graph(), {"configurable": {"thread_id": str(uuid.uuid4())}}
+    return graph, config, graph.invoke(initial_state(request, review_plan=True), config)
+
+
+@pytest.mark.parametrize("verdict", ["", "yes", "Looks good!", True])
+def test_plan_pause_waits_for_approval_before_any_search(monkeypatch, verdict):
+    _, search = fake_world(monkeypatch, [assessment(True)])
+    graph, config, result = run_reviewed("Data Analyst, Bangalore")
+    assert result["__interrupt__"][0].value == {"plan": PLAN.model_dump()} and search.calls == []
+    result = graph.invoke(Command(resume=verdict), config)
+    assert "__interrupt__" not in result and len(search.calls) == 1
+    assert "The user approved the search plan." in result["brief"].run_notes.notes
+
+
+def test_plan_changes_go_back_to_the_planner(monkeypatch):
+    seen, search = fake_world(monkeypatch, [assessment(True)])
+    graph, config, _ = run_reviewed("Data Analyst, Bangalore")
+    result = graph.invoke(Command(resume="also search BI Analyst"), config)
+    assert "__interrupt__" in result and search.calls == []  # re-planned, shown again
+    assert "- also search BI Analyst" in [u for u in seen if u.startswith("Role spec:")][-1]
+    result = graph.invoke(Command(resume="yes"), config)
+    assert len(search.calls) == 1 and result["plan_feedback"] == ["also search BI Analyst"]
+
+
+def test_plan_edits_are_capped(monkeypatch):
+    _, search = fake_world(monkeypatch, [assessment(True)])
+    graph, config, _ = run_reviewed("Data Analyst, Bangalore")
+    graph.invoke(Command(resume="change one"), config)
+    result = graph.invoke(Command(resume="change two"), config)
+    assert "__interrupt__" not in result and len(search.calls) == 1  # second edit's plan used directly
+    assert any("without another review" in n for n in result["notes"])
