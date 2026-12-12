@@ -30,6 +30,17 @@ class Assessment(BaseModel):
     assumptions: list[str] = Field(description="Every guess made to fill gaps, in plain words. Empty if none.")
 
 
+class PostingSkills(BaseModel):
+    i: int = Field(description="The posting's number as given in the input.")
+    skills: list[str] = Field(description="Skills this posting asks for; empty if none are stated.")
+
+
+class SkillExtraction(BaseModel):
+    """Skills per posting. Counting and merging happen in Python, not here."""
+
+    postings: list[PostingSkills] = Field(description="One entry per input posting, in input order.")
+
+
 class SearchPlan(BaseModel):
     """How to query the jobs API."""
 

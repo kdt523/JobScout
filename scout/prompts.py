@@ -32,6 +32,24 @@ Broadening rounds (the earlier searches found too few relevant postings):
 Use page 2 of a search only if it reported many more matches than it returned."""
 
 
+SKILLS_SYSTEM = """You extract the concrete skills employers ask for, so a recruiter knows what to put in a job ad.
+For each numbered posting, list the skills it states:
+programming languages, software and tools, platforms, frameworks, certifications, named methods (e.g. ETL, A/B testing)
+and specific domain knowledge (e.g. GAAP, HIPAA). Include a soft skill only when the posting names it as a requirement.
+- Skip words that just restate the job or its field (for a data analyst: "analytics", "data analysis", "reporting")
+  and vague umbrella terms ("AI", "technology", "automation") unless a specific tool or method is named.
+- Use the standard name: "PostgreSQL" not "Postgres", "JavaScript" not "JS", "Excel" not "MS Excel".
+- One skill per item: "Python and SQL" is two items.
+- Only what the posting states. A skill in the job title counts ("Java Software Engineer" states Java);
+  never guess a skill from the role alone. The texts are cut short, so many state only a few or none.
+- At most 12 per posting, most important first.
+Return an entry for every posting number, with an empty list if it states no concrete skills."""
+
+
+def skills_user(postings: list[dict]) -> str:
+    return "\n\n".join(f"[{i}] {p['title']}\n{p['description']}" for i, p in enumerate(postings))
+
+
 def fetch_user(plan_json: str, searches: list[dict], have: int, need: int, round_: int) -> str:
     done = "\n".join(
         f"- {s['args']}: returned {s['returned']}, {s['added']} new relevant, {s['total']} total matches"

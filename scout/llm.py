@@ -22,11 +22,11 @@ def _build(spec: str) -> tuple[BaseChatModel, type[Exception]]:
     if provider == "google_genai":
         from langchain_google_genai import ChatGoogleGenerativeAI
         from langchain_google_genai.chat_models import GoogleRateLimitError
-        return ChatGoogleGenerativeAI(model=name, max_output_tokens=8000, timeout=120), GoogleRateLimitError
+        return ChatGoogleGenerativeAI(model=name, max_output_tokens=32000, timeout=180), GoogleRateLimitError
     if provider == "anthropic":
         from anthropic import RateLimitError
         from langchain_anthropic import ChatAnthropic
-        return ChatAnthropic(model=name, max_tokens=8000, default_request_timeout=120), RateLimitError
+        return ChatAnthropic(model=name, max_tokens=16000, default_request_timeout=180), RateLimitError
     raise RuntimeError(f"Unsupported provider in '{spec}'. Use google_genai:<model> or anthropic:<model>.")
 
 

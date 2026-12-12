@@ -33,6 +33,9 @@ MIN_POSTINGS = 30        # fewer relevant postings than this triggers a broader 
 MAX_FETCH_ROUNDS = 3     # first search + at most 2 broadenings, as the brief requires
 MAX_CALLS_PER_ROUND = 2  # live API calls the model may make per round
 
+# Analysis
+SKILL_BATCH_SIZE = 200   # postings per skill-extraction call; more than this are split into batches
+
 
 def adzuna_credentials() -> tuple[str, str]:
     return _require("ADZUNA_APP_ID"), _require("ADZUNA_APP_KEY")

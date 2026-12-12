@@ -3,6 +3,7 @@
 import operator
 from typing import Annotated, TypedDict
 
+from scout.analysis import Demand, Pay, Skill
 from scout.schemas import RoleSpec, SearchPlan
 from scout.tools import Posting
 
@@ -21,6 +22,13 @@ class SearchLog(TypedDict):
     error: str | None
 
 
+class Analysis(TypedDict):
+    demand: Demand
+    pay: Pay
+    skills: list[Skill]
+    skills_extracted: int   # postings the model returned skills for (the base for skill shares)
+
+
 class ScoutState(TypedDict):
     request: str                   # raw hiring request as typed by the user
     spec: RoleSpec | None          # normalised role, location and optional details
@@ -34,11 +42,12 @@ class ScoutState(TypedDict):
     searches: Annotated[list[SearchLog], operator.add]  # every search call made, for run notes and debugging
     fetch_rounds: int              # search rounds done (first search + broadenings)
     notes: Annotated[list[str], operator.add]  # run notes: broadenings, API errors, shortfalls
+    analysis: Analysis | None      # demand, pay and skills, all computed from the postings
 
 
 def initial_state(request: str) -> ScoutState:
     return ScoutState(
         request=request.strip(), spec=None, is_clear=False, questions=[],
         clarifications=[], clarify_rounds=0, assumptions=[], plan=None,
-        postings=[], searches=[], fetch_rounds=0, notes=[],
+        postings=[], searches=[], fetch_rounds=0, notes=[], analysis=None,
     )

@@ -1,13 +1,16 @@
 """Graph nodes. Each takes the state and returns only the fields it changes."""
 
+from datetime import date
+
 from langgraph.types import interrupt
 
 from scout import llm, prompts
-from scout.analysis import merge_new
-from scout.config import MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, MIN_POSTINGS
-from scout.schemas import Assessment, SearchPlan
-from scout.state import ScoutState, SearchLog
-from scout.tools import search_jobs
+from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, merge_new
+from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROUNDS, MAX_QUESTIONS, MIN_POSTINGS,
+                          SKILL_BATCH_SIZE)
+from scout.schemas import Assessment, SearchPlan, SkillExtraction
+from scout.state import Analysis, ScoutState, SearchLog
+from scout.tools import Posting, search_jobs
 
 
 def assess_request(state: ScoutState) -> dict:
@@ -88,6 +91,50 @@ def fetch_postings(state: ScoutState) -> dict:
         notes.append(f"Only {have} relevant postings found after {MAX_FETCH_ROUNDS - 1} broadened searches; "
                      "findings are based on this smaller sample.")
     return {"postings": found, "searches": searches, "fetch_rounds": round_, "notes": notes}
+
+
+def analyse_market(state: ScoutState) -> dict:
+    """Demand and pay are computed in Python; the model only reads skills off each posting."""
+    postings, plan = state["postings"], state["plan"]
+    skills, notes = extract_skills(postings)
+    market_total = max((s["total"] or 0 for s in state["searches"]), default=0) or None
+    pay = compensation(postings, plan.country)
+
+    wanted = state["spec"].currency
+    if wanted and wanted.upper() != pay["currency"]:
+        notes.append(f"Pay is reported in {pay['currency']}, the currency of the postings; "
+                     f"no conversion to {wanted} was made.")
+    if pay["hourly_converted"]:
+        notes.append(f"{pay['hourly_converted']} hourly pay figures were annualised at {HOURS_PER_YEAR} hours a year.")
+
+    analysis = Analysis(
+        demand=demand(postings, date.today(), market_total),
+        pay=pay,
+        skills=count_skills(skills),
+        skills_extracted=sum(1 for s in skills if s),
+    )
+    return {"analysis": analysis, "notes": notes}
+
+
+def extract_skills(postings: list[Posting]) -> tuple[list[list[str]], list[str]]:
+    """Skills per posting, in batches of SKILL_BATCH_SIZE to stay within the context window.
+
+    Batches merge exactly: the model returns a list per posting and Python does all the counting.
+    """
+    per_posting: list[list[str]] = [[] for _ in postings]
+    notes = []
+    for start in range(0, len(postings), SKILL_BATCH_SIZE):
+        batch = postings[start:start + SKILL_BATCH_SIZE]
+        try:
+            result = llm.structured(SkillExtraction, prompts.SKILLS_SYSTEM, prompts.skills_user(batch))
+        except Exception as e:
+            notes.append(f"Skill extraction failed for postings {start + 1}-{start + len(batch)}: "
+                         f"{type(e).__name__}; skills are based on the rest.")
+            continue
+        for item in result.postings:
+            if 0 <= item.i < len(batch):  # ignore numbers the model invented
+                per_posting[start + item.i] = item.skills
+    return per_posting, notes
 
 
 def broaden(state: ScoutState) -> dict:

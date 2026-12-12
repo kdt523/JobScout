@@ -1,5 +1,6 @@
 """Graph routing, pause/resume and the fetch loop, run offline: fake model, fake jobs API."""
 
+import re
 import uuid
 
 import pytest
@@ -8,7 +9,7 @@ from langgraph.types import Command
 from scout import llm, nodes
 from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
 from scout.graph import build_graph
-from scout.schemas import Assessment, RoleSpec, SearchPlan
+from scout.schemas import Assessment, PostingSkills, RoleSpec, SearchPlan, SkillExtraction
 from scout.state import initial_state
 
 PLAN = SearchPlan(titles=["Data Analyst"], where="Bangalore", country="in", max_days_old=30)
@@ -34,14 +35,22 @@ class FakeSearch:
         return {"postings": batch, "total": len(batch), "from_cache": False}
 
 
-def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1):
+def fake_world(monkeypatch, assessments, batches=None, calls_per_round=1, skills_fail=False):
     """Script the model and the jobs API. Returns (prompts the model saw, the fake search tool)."""
     seen = []
     round_no = iter(range(1, 100))
 
     def structured(schema, system, user):
         seen.append(user)
-        return assessments.pop(0) if schema is Assessment else PLAN
+        if schema is Assessment:
+            return assessments.pop(0)
+        if schema is SkillExtraction:  # every posting asks for SQL; even-numbered ones also Python
+            if skills_fail:
+                raise ValueError("malformed output")
+            numbers = [int(n) for n in re.findall(r"^\[(\d+)\]", user, re.M)]
+            return SkillExtraction(postings=[PostingSkills(i=i, skills=["SQL"] + ["Python"] * (i % 2 == 0))
+                                             for i in numbers])
+        return PLAN
 
     def tool_calls(tools, system, user):
         r = next(round_no)
@@ -101,7 +110,8 @@ def test_vague_answers_stop_after_max_rounds(monkeypatch):
 
     assert "__interrupt__" not in result
     assert result["clarify_rounds"] == 2
-    assert "No more questions are allowed." in seen[-2]  # the last assess call, before plan
+    last_assess = [u for u in seen if u.startswith("Hiring request:")][-1]
+    assert "No more questions are allowed." in last_assess
     assert result["assumptions"] == ["Assumed software engineer"]
 
 
@@ -163,3 +173,40 @@ def test_stops_calling_once_enough_postings(monkeypatch):
 def run_with(monkeypatch, batches):
     fake_world(monkeypatch, [assessment(True)], batches=batches)
     return run("Data Analyst, Bangalore")
+
+
+# --- Analysis ---
+
+def test_analysis_counts_skills_from_every_posting(monkeypatch):
+    fake_world(monkeypatch, [assessment(True)])
+    _, _, result = run("Data Analyst, Bangalore")
+    a = result["analysis"]
+    assert a["demand"]["postings"] == MIN_POSTINGS and a["skills_extracted"] == MIN_POSTINGS
+    assert a["skills"][0] == {"name": "SQL", "postings": MIN_POSTINGS, "share": 1.0}
+    assert a["skills"][1] == {"name": "Python", "postings": MIN_POSTINGS // 2, "share": 0.5}
+    assert a["pay"]["currency"] == "INR" and a["pay"]["disclosed"] == 0
+
+
+def test_large_sets_are_split_into_batches_and_merged(monkeypatch):
+    monkeypatch.setattr(nodes, "SKILL_BATCH_SIZE", 7)
+    seen, _ = fake_world(monkeypatch, [assessment(True)])
+    _, _, result = run("Data Analyst, Bangalore")
+    skill_calls = [u for u in seen if u.startswith("[0]")]
+    assert len(skill_calls) == -(-MIN_POSTINGS // 7)  # ceil(30 / 7) = 5 batches
+    # numbering restarts in each batch, yet every posting gets its own skills back
+    assert result["analysis"]["skills_extracted"] == MIN_POSTINGS
+    assert result["analysis"]["skills"][0]["postings"] == MIN_POSTINGS
+
+
+def test_failed_skill_extraction_is_noted_not_raised(monkeypatch):
+    fake_world(monkeypatch, [assessment(True)], skills_fail=True)
+    _, _, result = run("Data Analyst, Bangalore")
+    assert result["analysis"]["skills"] == [] and result["analysis"]["demand"]["postings"] == MIN_POSTINGS
+    assert any("Skill extraction failed" in n for n in result["notes"])
+
+
+def test_no_postings_still_produces_an_analysis(monkeypatch):
+    fake_world(monkeypatch, [assessment(True)], batches=[[], [], []])
+    _, _, result = run("Data Analyst, Bangalore")
+    a = result["analysis"]
+    assert a["demand"]["postings"] == 0 and a["pay"]["median"] is None and a["skills"] == []

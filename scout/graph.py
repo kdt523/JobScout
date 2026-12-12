@@ -7,7 +7,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 
 from scout.config import MAX_FETCH_ROUNDS, MIN_POSTINGS
-from scout.nodes import assess_request, broaden, clarify, fetch_postings, plan_search
+from scout.nodes import analyse_market, assess_request, broaden, clarify, fetch_postings, plan_search
 from scout.state import ScoutState
 
 # Our own Pydantic types stored in state; the checkpointer restores only types listed here.
@@ -19,10 +19,10 @@ def route_after_assess(state: ScoutState) -> Literal["clarify", "plan_search"]:
     return "plan_search" if state["is_clear"] else "clarify"
 
 
-def route_after_fetch(state: ScoutState) -> Literal["broaden", "__end__"]:
+def route_after_fetch(state: ScoutState) -> Literal["broaden", "analyse_market"]:
     """Decision 2: enough relevant postings? If not, broaden, at most twice; then go on with what we have."""
     if len(state["postings"]) >= MIN_POSTINGS or state["fetch_rounds"] >= MAX_FETCH_ROUNDS:
-        return END
+        return "analyse_market"
     return "broaden"
 
 
@@ -33,6 +33,7 @@ def build_graph(checkpointer=None):
     g.add_node("plan_search", plan_search)
     g.add_node("fetch_postings", fetch_postings)
     g.add_node("broaden", broaden)
+    g.add_node("analyse_market", analyse_market)
 
     g.add_edge(START, "assess_request")
     g.add_conditional_edges("assess_request", route_after_assess)
@@ -41,6 +42,7 @@ def build_graph(checkpointer=None):
     g.add_edge("plan_search", "fetch_postings")
     g.add_conditional_edges("fetch_postings", route_after_fetch)
     g.add_edge("broaden", "fetch_postings")
+    g.add_edge("analyse_market", END)
 
     # The checkpointer saves state after every node; that is what lets a paused run resume.
     return g.compile(checkpointer=checkpointer or InMemorySaver(serde=_SERDE))
