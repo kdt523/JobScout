@@ -2,10 +2,10 @@
 
 ## Architecture
 
-A LangGraph `StateGraph` over one typed state (`ScoutState`). Eight nodes, four decisions:
+A LangGraph `StateGraph` over one typed state (`ScoutState`). Nine nodes, four decisions, one parallel fan-out:
 
 `assess_request` → **clear?** → (`clarify` → back to assess) or `plan_search` → **covered country?** →
-`review_plan` → **approved?** (or back to `plan_search` with the changes) → `fetch_postings` → **enough postings?** → (`broaden` → fetch again, at most twice) or `analyse_market` → `write_brief`.
+`review_plan` → **approved?** (or back to `plan_search` with the changes) → `fetch_postings` → **enough postings?** → (`broaden` → fetch again, at most twice) or one `Send` per 200 postings to parallel `extract_skills` batches → `analyse_market` (the join) → `write_brief`.
 
 The core design choice is **who produces what**. The model does what needs language judgement: reading an
 ambiguous request, choosing title variants and search calls, reading skills off each posting, and writing the
@@ -57,6 +57,7 @@ the near-miss titles in the run notes.
    text, or adding a second source, would let skill findings reach High confidence.
 2. **Currency conversion.** Saved and requested currencies are only noted today; converting pay with a dated
    exchange rate would make cross-market comparisons possible.
-3. **Parallel searches** with the Send API, and a persistent checkpointer (SQLite) so a paused run survives a restart.
+3. **A persistent checkpointer** (SQLite or Postgres) so a paused run survives a restart, and parallel searches
+   within a round using the same Send pattern as the skill batches.
 4. **Supply-side signal.** The outlook is inferred from demand only; candidate supply data would make it measured.
 5. **A small web UI** over the same graph, showing the questions inline and the brief as a page.

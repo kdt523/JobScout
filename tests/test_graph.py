@@ -352,3 +352,16 @@ def test_plan_edits_are_capped(monkeypatch):
     result = graph.invoke(Command(resume="change two"), config)
     assert "__interrupt__" not in result and len(search.calls) == 1  # second edit's plan used directly
     assert any("without another review" in n for n in result["notes"])
+
+
+def test_skill_batches_run_in_parallel_then_join_once(monkeypatch):
+    monkeypatch.setattr(nodes, "SKILL_BATCH_SIZE", 7)
+    fake_world(monkeypatch, [assessment(True)])
+    graph, config = build_graph(), {"configurable": {"thread_id": str(uuid.uuid4())}}
+    steps = [list(u) for u in graph.stream(initial_state("Data Analyst, Bangalore"), config, stream_mode="updates")]
+    order = [node for step in steps for node in step]
+    assert order.count("extract_skills") == 5 and order.count("analyse_market") == 1
+    # every batch finished before the join ran
+    assert max(i for i, n in enumerate(order) if n == "extract_skills") < order.index("analyse_market")
+    history = [s.next for s in graph.get_state_history(config)]
+    assert ("extract_skills",) * 5 in history  # the five batches were scheduled together, in one step

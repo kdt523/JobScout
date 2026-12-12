@@ -23,6 +23,7 @@ Search plan: Software Engineer / Software Developer in Austin, Texas (us), last 
   >
   done: review_plan
   done: fetch_postings
+  done: extract_skills
   done: analyse_market
   done: write_brief
 
@@ -47,7 +48,9 @@ graph TD
     plan -. no Adzuna data there .-> analyse
     fetch -. "below the target,<br/>at most 2 times" .-> broaden[broaden<br/><i>older ads, wider titles/area</i>]
     broaden --> fetch
-    fetch -. "enough, or 3 rounds done" .-> analyse[analyse_market<br/><i>Python: demand, pay<br/>LLM: skills per posting</i>]
+    fetch == "enough, or 3 rounds done:<br/>one Send per 200 postings" ==> skills[extract_skills x N<br/><i>LLM: skills per posting,<br/>batches in parallel</i>]
+    fetch -. no postings .-> analyse
+    skills --> analyse[analyse_market<br/><i>join: Python computes<br/>demand, pay, skill counts</i>]
     analyse --> brief[write_brief<br/><i>code: insights + numbers<br/>LLM: summary, outlook</i>]
     brief --> END([end])
 ```
@@ -61,7 +64,7 @@ graph TD
 | Conditional edges | `route_after_assess` (clear?), `route_after_plan` (covered country? reviewed?), `route_after_review` (approved?), `route_after_fetch` (enough postings?) |
 | Tool bound to the model | `search_jobs` (`@tool`, `scout/tools.py`) via `bind_tools` in `fetch_postings` |
 | Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
-| Batching over 200 postings | `extract_skills` sends 200 postings per call and merges exactly (Python does the counting) |
+| Batching over 200 postings, in parallel (Send API) | `route_after_fetch` returns one `Send("extract_skills", batch)` per 200 postings; the batches run in parallel, their results merge through a reducer, and `analyse_market` joins them (Python does all the counting) |
 | Long-term memory (Store) | `scout/memory.py`: a `SqliteStore` keeps each user's stated currency and work mode across runs; a later request that leaves them out uses the saved values, listed in the brief's assumptions |
 | Retry and fallback model | `scout/llm.py`: retry on per-minute rate limits, then fall back along `LLM_FALLBACK_MODELS` |
 
@@ -87,6 +90,7 @@ reducer, so each node adds to them instead of overwriting.
 | `searches` *append* | fetch_postings | Every search call: arguments, returned, kept, titles left out, errors |
 | `fetch_rounds` | fetch_postings | Search rounds so far; with the posting count, drives decision 3 |
 | `notes` *append* | several | Broadenings, API errors, shortfalls, caveats; shown in the brief |
+| `skill_batches` *append* | extract_skills | Skills per posting from each parallel batch, re-ordered and merged by analyse_market |
 | `analysis` | analyse_market | Demand, pay and skill statistics, computed in Python |
 | `brief` | write_brief | The final `MarketBrief` |
 

@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import date
 
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
+from langgraph.types import Send, interrupt
 
 from scout import brief, llm, memory, prompts
 from scout.analysis import HOURS_PER_YEAR, compensation, count_skills, demand, is_relevant, merge_new
@@ -12,7 +12,7 @@ from scout.config import (MAX_CALLS_PER_ROUND, MAX_CLARIFY_ROUNDS, MAX_FETCH_ROU
                           MAX_QUESTIONS, SKILL_BATCH_SIZE,
                           TARGET_POSTINGS)
 from scout.schemas import Assessment, BriefDraft, SearchPlan, SkillExtraction
-from scout.state import Analysis, ScoutState, SearchLog
+from scout.state import Analysis, ScoutState, SearchLog, SkillBatch, SkillJob
 from scout.tools import Posting, search_jobs
 
 
@@ -128,9 +128,12 @@ def fetch_postings(state: ScoutState) -> dict:
 
 
 def analyse_market(state: ScoutState) -> dict:
-    """Demand and pay are computed in Python; the model only reads skills off each posting."""
+    """Join point after the parallel skill batches. Demand, pay and skill counts are all computed in Python."""
     postings, plan = state["postings"], state["plan"]
-    skills, notes = extract_skills(postings)
+    batches = sorted(state["skill_batches"], key=lambda b: b["start"])  # parallel results arrive in any order
+    skills = [s for b in batches for s in b["skills"]]
+    notes = [f"Skill extraction failed for postings {b['start'] + 1}-{b['start'] + len(b['skills'])}: "
+             f"{b['error']}; skills are based on the rest." for b in batches if b["error"]]
     market_total = max((s["total"] or 0 for s in state["searches"]), default=0) or None
     pay = compensation(postings, plan.country)
 
@@ -173,25 +176,24 @@ def write_brief(state: ScoutState) -> dict:
     return {"brief": brief.assemble(state, insights, draft, evidence, notes)}
 
 
-def extract_skills(postings: list[Posting]) -> tuple[list[list[str]], list[str]]:
-    """Skills per posting, in batches of SKILL_BATCH_SIZE to stay within the context window.
+def skill_jobs(postings: list[Posting]) -> list[Send]:
+    """One Send per batch of SKILL_BATCH_SIZE postings, so batches are extracted in parallel."""
+    return [Send("extract_skills", SkillJob(start=s, postings=postings[s:s + SKILL_BATCH_SIZE]))
+            for s in range(0, len(postings), SKILL_BATCH_SIZE)]
 
-    Batches merge exactly: the model returns a list per posting and Python does all the counting.
-    """
-    per_posting: list[list[str]] = [[] for _ in postings]
-    notes = []
-    for start in range(0, len(postings), SKILL_BATCH_SIZE):
-        batch = postings[start:start + SKILL_BATCH_SIZE]
-        try:
-            result = llm.structured(SkillExtraction, prompts.SKILLS_SYSTEM, prompts.skills_user(batch))
-        except Exception as e:
-            notes.append(f"Skill extraction failed for postings {start + 1}-{start + len(batch)}: "
-                         f"{type(e).__name__}; skills are based on the rest.")
-            continue
-        for item in result.postings:
-            if 0 <= item.i < len(batch):  # ignore numbers the model invented
-                per_posting[start + item.i] = item.skills
-    return per_posting, notes
+
+def extract_skills(job: SkillJob) -> dict:
+    """Skills for one batch. Batches merge exactly: the model lists skills per posting, Python does the counting."""
+    batch = job["postings"]
+    skills: list[list[str]] = [[] for _ in batch]
+    try:
+        result = llm.structured(SkillExtraction, prompts.SKILLS_SYSTEM, prompts.skills_user(batch))
+    except Exception as e:
+        return {"skill_batches": [SkillBatch(start=job["start"], skills=skills, error=type(e).__name__)]}
+    for item in result.postings:
+        if 0 <= item.i < len(batch):  # ignore numbers the model invented
+            skills[item.i] = item.skills
+    return {"skill_batches": [SkillBatch(start=job["start"], skills=skills, error=None)]}
 
 
 def broaden(state: ScoutState) -> dict:
