@@ -62,10 +62,11 @@ def answer_questions(questions: list[str], form: str) -> None:
     ss.pending, ss.pause = Command(resume=answers), None
 
 
-def review(approve: bool, form: str) -> None:
+def review(form: str) -> None:
+    """A typed change always revises the plan; an empty box approves it."""
     change = ss[f"{form}_change"].strip()
-    say("user", "Approved the plan." if approve or not change else f"Change the plan: {change}")
-    ss.pending, ss.pause = Command(resume="yes" if approve or not change else change), None
+    say("user", f"Change the plan: {change}" if change else "Approved the plan.")
+    ss.pending, ss.pause = Command(resume=change or "yes"), None
 
 
 def step_detail(node: str, update: dict) -> str:
@@ -165,14 +166,11 @@ elif ss.pause and "plan" in ss.pause:
     p = ss.pause["plan"]
     with st.chat_message("assistant"):
         with st.form(form):
-            st.markdown("Here is the search plan. Approve it, or say what to change.")
+            st.markdown("Here is the search plan. Leave the box empty to approve it, or type what to change.")
             st.table([["Titles", " / ".join(p["titles"])], ["Location", f"{p['where']} ({p['country']})"],
                       ["Postings from the last", f"{p['max_days_old']} days"],
                       ["Aiming for", f"{p['target_postings']} relevant postings"]],
                      hide_header=True, hide_index=True, alt="The search plan the agent will run")
             st.text_input("Change (optional)", key=f"{form}_change",
                           placeholder="e.g. also search BI Analyst, last 60 days")
-            with st.container(horizontal=True):
-                st.form_submit_button("Approve and search", type="primary", icon=":material/check:",
-                                      on_click=review, args=(True, form))
-                st.form_submit_button("Revise the plan", icon=":material/edit:", on_click=review, args=(False, form))
+            st.form_submit_button("Continue", type="primary", icon=":material/send:", on_click=review, args=(form,))
