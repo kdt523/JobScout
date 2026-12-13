@@ -15,19 +15,28 @@ from pydantic import BaseModel
 from scout.config import llm_fallbacks, llm_model
 
 RETRY_WAIT = {"initial": 10, "max": 60}  # seconds; free tiers allow only a few requests per minute
+ATTEMPTS = 4      # waits of about 10, 20 and 40 s between them span a full per-minute window
+TIMEOUT = 120     # seconds per request
 
 
 def _build(spec: str) -> tuple[BaseChatModel, type[Exception]]:
-    """Build one model from "provider:model", plus that provider's rate-limit error."""
+    """Build one model from "provider:model", plus that provider's rate-limit error.
+
+    The SDKs' own retries are switched off: they retry a used-up daily quota as if it were a per-minute limit,
+    and stacked under resilient() they multiplied each failure into dozens of rejected requests.
+    """
     provider, _, name = spec.partition(":")
     if provider == "google_genai":
         from langchain_google_genai import ChatGoogleGenerativeAI
         from langchain_google_genai.chat_models import GoogleRateLimitError
-        return ChatGoogleGenerativeAI(model=name, max_output_tokens=32000, timeout=180), GoogleRateLimitError
+        # max_retries=1 means a single request: 0 would mean "use the SDK default" (5 retries).
+        model = ChatGoogleGenerativeAI(model=name, max_output_tokens=32000, timeout=TIMEOUT, max_retries=1)
+        return model, GoogleRateLimitError
     if provider == "anthropic":
         from anthropic import RateLimitError
         from langchain_anthropic import ChatAnthropic
-        return ChatAnthropic(model=name, max_tokens=16000, default_request_timeout=180), RateLimitError
+        model = ChatAnthropic(model=name, max_tokens=16000, default_request_timeout=TIMEOUT, max_retries=0)
+        return model, RateLimitError
     raise RuntimeError(f"Unsupported provider in '{spec}'. Use google_genai:<model> or anthropic:<model>.")
 
 
@@ -50,7 +59,7 @@ def resilient(runnables: list[Runnable], rate_limit_errors: tuple[type[Exception
         return not daily
 
     retried = [r.with_retry(retry_if_exception_type=per_minute, exponential_jitter_params=RETRY_WAIT,
-                            stop_after_attempt=5) for r in runnables]
+                            stop_after_attempt=ATTEMPTS) for r in runnables]
     return retried[0].with_fallbacks(retried[1:]) if len(retried) > 1 else retried[0]
 
 
