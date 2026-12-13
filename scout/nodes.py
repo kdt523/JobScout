@@ -98,7 +98,11 @@ def fetch_postings(state: ScoutState) -> dict:
         prompts.fetch_user(plan.model_dump_json(), state["searches"], len(state["postings"]), plan.target_postings, round_),
     )
     done = [s["args"] for s in state["searches"]]
-    args_list = [c["args"] for c in calls if c["name"] == "search_jobs" and c["args"] not in done]
+    args_list = []  # the date range is the plan's, not the model's: a call that leaves it out would get the tool default
+    for c in calls:
+        args = {**c["args"], "max_days_old": plan.max_days_old}
+        if c["name"] == "search_jobs" and args not in done and args not in args_list:
+            args_list.append(args)
     if not args_list and round_ == 1:  # the model made no usable call: fall back to the plan itself
         args_list = [{"title": plan.titles[0], "where": plan.where, "country": plan.country,
                       "max_days_old": plan.max_days_old}]
@@ -197,7 +201,12 @@ def extract_skills(job: SkillJob) -> dict:
 
 
 def broaden(state: ScoutState) -> dict:
-    """Too few postings: allow older ads. The next fetch round also widens titles and area."""
-    plan = state["plan"].model_copy(update={"max_days_old": 60})
+    """Too few postings: allow older ads, unless the user edited the plan (their date range stands).
+    The next fetch round also widens titles and area."""
+    plan, days = state["plan"], state["plan"].max_days_old
+    if not state["plan_feedback"]:
+        plan = plan.model_copy(update={"max_days_old": 60})
+    how = (f"allowed ads up to {plan.max_days_old} days old" if plan.max_days_old != days
+           else f"kept the last {days} days")
     return {"plan": plan, "notes": [f"Round {state['fetch_rounds']}: {len(state['postings'])} relevant postings "
-                                    f"so far (wanted {state['plan'].target_postings}); broadened the search."]}
+                                    f"so far (wanted {plan.target_postings}); broadened the search ({how})."]}

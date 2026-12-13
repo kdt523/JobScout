@@ -35,12 +35,12 @@ If the user asked for changes to an earlier plan, apply them and keep everything
 
 
 FETCH_SYSTEM = """You gather job postings for a market analysis by calling search_jobs.
-Make at most {max_calls} calls this round, one title per call.
+Make at most {max_calls} calls this round, one title per call. Use the plan's max_days_old.
 
 First round: search the planned title variants that employers use most, at the planned location.
 Broadening rounds (the earlier searches found too few relevant postings):
 - never repeat an earlier search;
-- widen in this order: other planned title variants, then a wider area (the metro area, state or region the place is in), then older postings (max_days_old up to 60);
+- widen in this order: other planned title variants, then a wider area (the metro area, state or region the place is in);
 - stay within the same occupation; a broader title must still describe this role.
 Use page 2 of a search only if it reported many more matches than it returned."""
 

@@ -354,6 +354,24 @@ def test_plan_edits_are_capped(monkeypatch):
     assert any("without another review" in n for n in result["notes"])
 
 
+def test_searches_use_the_plans_date_range(monkeypatch):
+    fourteen = PLAN.model_copy(update={"max_days_old": 14})
+    _, search = fake_world(monkeypatch, [assessment(True)], plan=fourteen)  # the fake model's calls leave it out
+    run("Data Analyst, Bangalore")
+    assert search.calls[0]["max_days_old"] == 14
+
+
+def test_broadening_keeps_a_date_range_the_user_set(monkeypatch):
+    fourteen = PLAN.model_copy(update={"max_days_old": 14})
+    _, search = fake_world(monkeypatch, [assessment(True)], batches=[[posting(1)], [posting(2)], [posting(3)]],
+                           plan=fourteen)
+    graph, config, _ = run_reviewed("Data Analyst, Bangalore")
+    graph.invoke(Command(resume="last 14 days"), config)
+    result = graph.invoke(Command(resume="yes"), config)
+    assert [c["max_days_old"] for c in search.calls] == [14, 14, 14]
+    assert any("kept the last 14 days" in n for n in result["notes"])
+
+
 def test_skill_batches_run_in_parallel_then_join_once(monkeypatch):
     monkeypatch.setattr(nodes, "SKILL_BATCH_SIZE", 7)
     fake_world(monkeypatch, [assessment(True)])

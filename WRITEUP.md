@@ -39,7 +39,7 @@ revises the plan and shows it again. After 2 changes the revised plan is used an
 |---|---|
 | Ambiguous role or place | Questions, at most 2 rounds, then stated assumptions |
 | Location outside Adzuna's 19 countries | Asks whether a covered market helps; if not, skips the search and says why, instead of searching the wrong country |
-| Too few postings | Broaden twice (older ads, other titles, wider area), then continue and say so; the notes name the titles that were left out |
+| Too few postings | Broaden twice (older ads unless the user set the date range, other titles, wider area), then continue and say so; the notes name the titles that were left out |
 | Jobs API error | Transient errors retried once; 4xx not retried; the failure is logged in the run notes and the run continues |
 | Model rate limit or daily quota | Back off on per-minute limits; fall back to the next model on a daily quota or bad output |
 | Model invents a number | The number guard replaces that sentence with code-written text and logs it |

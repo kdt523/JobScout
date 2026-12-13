@@ -141,6 +141,7 @@ python main.py "Engineer, Texas" --out samples/engineer-texas
 
 If the request is ambiguous the agent asks up to 3 questions. Before searching it shows the plan: press Enter to
 approve, or type a change such as "also search BI Analyst, last 60 days" (`--no-review` skips this).
+A date range you set is kept: broadening then widens only titles and area.
 A currency or work mode you state is remembered for next time (`--user NAME` keeps separate preferences per client;
 they are stored in `.cache/preferences.db`). Each run writes three files to
 `runs/<request>/` (or `--out`):
