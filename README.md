@@ -5,6 +5,8 @@ how many employers are hiring, what they pay, which skills they ask for, and how
 Every number in the brief is computed in Python from real job postings ([Adzuna](https://www.adzuna.co.uk)).
 The model clarifies the request, plans the search, reads skills off postings and writes the judgement parts.
 
+**Live demo:** https://jobscout-hvqkarruw489zk7fydncuc.streamlit.app/ (runs on free-tier quotas, so it may be slow or briefly rate-limited)
+
 ```
 $ python main.py "Engineer, Texas"
   done: assess_request
@@ -66,7 +68,7 @@ graph TD
 | Structured output | Pydantic models in `scout/schemas.py`, filled with `with_structured_output` |
 | Batching over 200 postings, in parallel (Send API) | `route_after_fetch` returns one `Send("extract_skills", batch)` per 200 postings; the batches run in parallel, their results merge through a reducer, and `analyse_market` joins them (Python does all the counting) |
 | Long-term memory (Store) | `scout/memory.py`: a `SqliteStore` keeps each user's stated currency and work mode across runs; a later request that leaves them out uses the saved values, listed in the brief's assumptions |
-| Web UI handling the pauses | `streamlit_app.py`: the same graph; questions and plan approval become forms, steps show live, the brief renders with downloads |
+| Web UI handling the pauses | `streamlit_app.py`: the same graph; questions and plan approval become forms, steps show live, the brief renders with downloads. Deployed on [Streamlit Community Cloud](https://jobscout-hvqkarruw489zk7fydncuc.streamlit.app/) |
 | Retry and fallback model | `scout/llm.py`: retry on per-minute rate limits, then fall back along `LLM_FALLBACK_MODELS` |
 
 ### The state, field by field
@@ -154,6 +156,8 @@ they are stored in `.cache/preferences.db`). Each run writes three files to
 ```bash
 streamlit run streamlit_app.py
 ```
+
+Or use the deployed copy: https://jobscout-hvqkarruw489zk7fydncuc.streamlit.app/
 
 Type a request (or pick an example). The agent's steps appear as it works; its questions and the search plan
 appear as forms; the brief renders on the page with buttons to download `brief.json`, `brief.md` and
